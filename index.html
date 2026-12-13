@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>年度当初の時間割づくり（自動編成版）</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ヘッダー -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand-area">
+          <div class="brand-logo" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="17" rx="2"/>
+              <line x1="3" y1="9" x2="21" y2="9"/>
+              <line x1="9" y1="9" x2="9" y2="21"/>
+              <line x1="15" y1="9" x2="15" y2="21"/>
+              <line x1="3" y1="15" x2="21" y2="15"/>
+            </svg>
+          </div>
+          <div class="brand-texts">
+            <div class="brand-title-row">
+              <h1 class="brand-title">年度当初の時間割づくり</h1>
+              <span class="brand-badge">自動編成版</span>
+            </div>
+            <div id="header-plan-info" class="plan-info-line">読み込み中...</div>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <div id="autosave-status" class="autosave-pill" title="作業内容はブラウザに自動保存されます">
+            <span class="autosave-dot"></span>
+            <span id="autosave-text">自動保存待機</span>
+          </div>
+          <button type="button" id="btn-import-json" class="btn btn-ghost btn-sm" title="保存済みの作業データ（.json）を読み込みます">
+            📂 作業データ読込
+          </button>
+          <input type="file" id="input-import-json" accept=".json,application/json" hidden>
+          <button type="button" id="btn-export-json" class="btn btn-ghost btn-sm" title="現在の設定と時間割を .json ファイルとして保存します">
+            💾 作業データ保存
+          </button>
+          <button type="button" id="btn-help" class="btn btn-outline btn-sm">
+            ❓ 使い方
+          </button>
+        </div>
+      </div>
+
+      <!-- 3ステップナビゲーション -->
+      <nav class="step-nav" aria-label="時間割作成の3ステップ">
+        <div class="step-nav-inner">
+          <button type="button" class="step-tab active" data-step="1" id="nav-step-1">
+            <span class="step-num">1</span>
+            <span class="step-label-wrap">
+              <span class="step-label">持ち時数・条件</span>
+              <span class="step-sub">時数・担当・勤務不可・ルール</span>
+            </span>
+          </button>
+          <span class="step-arrow" aria-hidden="true">→</span>
+          <button type="button" class="step-tab" data-step="2" id="nav-step-2">
+            <span class="step-num">2</span>
+            <span class="step-label-wrap">
+              <span class="step-label">順番どおり自動作成</span>
+              <span class="step-sub">7段階の自動編成・ピン留め</span>
+            </span>
+          </button>
+          <span class="step-arrow" aria-hidden="true">→</span>
+          <button type="button" class="step-tab" data-step="3" id="nav-step-3">
+            <span class="step-num">3</span>
+            <span class="step-label-wrap">
+              <span class="step-label">確認・微調整・Excel出力</span>
+              <span class="step-sub">入替・教員別・稼働表・原本書式出力</span>
+            </span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="app-main">
+      <!-- ==================== ステップ① 持ち時数・条件 ==================== -->
+      <section id="step-1" class="step-panel active" aria-labelledby="nav-step-1">
+        <!-- アクションバー -->
+        <div class="card action-hero-card">
+          <div class="action-hero-grid">
+            <div id="xlsx-dropzone" class="dropzone" tabindex="0" role="button" aria-label="持ち授業数.xlsxを読み込む">
+              <div class="dropzone-icon" aria-hidden="true">📊</div>
+              <div class="dropzone-text">
+                <strong>「持ち授業数.xlsx」をここにドロップ / クリックして選択</strong>
+                <span>学校でお使いの持ち授業数Excelファイルを取り込みます</span>
+              </div>
+              <input type="file" id="input-import-xlsx" accept=".xlsx" hidden>
+            </div>
+            <div class="action-hero-buttons">
+              <button type="button" id="btn-load-r8" class="btn btn-primary">
+                📘 R8データで今すぐ試す
+              </button>
+              <button type="button" id="btn-open-new-plan" class="btn btn-outline">
+                ✨ 新規作成（学級数指定）
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 読み込み補正メモ -->
+        <div id="import-notices-banner" class="notice-banner hidden" role="status">
+          <div class="notice-banner-head">
+            <div class="notice-banner-title">
+              <span>📋 読み込み時の自動補正・確認メモ</span>
+              <span id="import-notices-count" class="pill pill-warn"></span>
+            </div>
+            <button type="button" id="btn-dismiss-notices" class="btn btn-ghost btn-xs">閉じる ✕</button>
+          </div>
+          <ul id="import-notices-list" class="notice-list"></ul>
+        </div>
+
+        <!-- ステップ1 サブタブ -->
+        <div class="subtab-bar" id="step1-tabs" role="tablist">
+          <button type="button" class="subtab-btn active" data-s1tab="basic" role="tab">
+            <span class="subtab-tag">A</span> 基本設定
+            <span id="badge-s1-basic" class="subtab-badge"></span>
+          </button>
+          <button type="button" class="subtab-btn" data-s1tab="workloads" role="tab">
+            <span class="subtab-tag">B</span> 教科担任と持ち時数
+            <span id="badge-s1-workloads" class="subtab-badge"></span>
+          </button>
+          <button type="button" class="subtab-btn" data-s1tab="rules" role="tab">
+            <span class="subtab-tag">C</span> 専科・勤務不可・特別教室ルール
+            <span id="badge-s1-rules" class="subtab-badge"></span>
+          </button>
+        </div>
+
+        <!-- (a) 基本設定 -->
+        <div id="s1-panel-basic" class="s1-subpanel active">
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">学校・年度・学級数の設定</h2>
+                <p class="card-desc">年度や学校名、1〜6年生の学級数を設定します。</p>
+              </div>
+              <div class="card-body">
+                <div class="form-grid-2">
+                  <label class="field">
+                    <span class="field-label">年度</span>
+                    <input type="text" id="meta-year" class="input" placeholder="例: 令和8年度">
+                  </label>
+                  <label class="field">
+                    <span class="field-label">学校名</span>
+                    <input type="text" id="meta-school" class="input" placeholder="例: ○○小学校">
+                  </label>
+                </div>
+                <label class="field mt-12">
+                  <span class="field-label">時間割案の名前</span>
+                  <input type="text" id="meta-title" class="input" placeholder="例: 令和8年度 時間割案">
+                </label>
+
+                <div class="divider"></div>
+
+                <div class="field-label mb-8">各学年の学級数</div>
+                <div id="grade-counts-grid" class="grade-counts-grid"></div>
+
+                <div class="divider"></div>
+
+                <label class="switch-row">
+                  <input type="checkbox" id="has-special-needs">
+                  <span class="switch-slider"></span>
+                  <span class="switch-label-group">
+                    <strong>特別支援学級の音楽（特支音楽）を含める</strong>
+                    <small>オンにすると、音楽室の空き枠に特別支援学級の音楽枠を確保・表示します。</small>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">学年別 曜日ごとの校時数</h2>
+                <p class="card-desc">各学年の月〜金の最大校時数（5時間授業・6時間授業）です。</p>
+              </div>
+              <div class="card-body">
+                <div id="periods-table-wrap" class="table-scroll"></div>
+                <div class="info-callout mt-16">
+                  <strong>💡 ヒント：</strong>
+                  標準的な小学校のモデル（1年：毎日5校時、2年：火のみ6校時、3年：火・金6校時、4〜6年：月〜金6校時または月5・火〜金6）に合わせて調整できます。
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- (b) 教科担任と持ち時数 -->
+        <div id="s1-panel-workloads" class="s1-subpanel">
+          <div class="workloads-toolbar card card-compact mb-16">
+            <div class="toolbar-row">
+              <div class="pill-group" id="s1-grade-pills" role="group" aria-label="学年選択">
+                <button type="button" class="pill-btn active" data-grade="6">6年</button>
+                <button type="button" class="pill-btn" data-grade="5">5年</button>
+                <button type="button" class="pill-btn" data-grade="4">4年</button>
+                <button type="button" class="pill-btn" data-grade="1-3">1〜3年</button>
+              </div>
+              <div class="toolbar-right">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="toggle-all-subjects">
+                  <span>全教科を表示</span>
+                </label>
+                <button type="button" id="btn-copy-cls1-hours" class="btn btn-outline btn-xs" title="表示中学年の1組の週時数を他の組へ一括コピーします">
+                  📋 1組の時数を他組へコピー
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="workloads-split">
+            <div class="workloads-main card">
+              <div class="card-header row-between">
+                <div>
+                  <h2 class="card-title" id="workloads-matrix-title">6年生 教科担任と週時数</h2>
+                  <p class="card-desc">各教科の「担当教員」と「週あたりの授業時数（A・B平均）」を設定します。</p>
+                </div>
+              </div>
+              <div class="card-body p-0">
+                <div id="workloads-matrix-container" class="table-scroll"></div>
+              </div>
+            </div>
+
+            <aside class="workloads-aside">
+              <div id="workload-summary-panel" class="sticky-panel"></div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- (c) 専科・勤務不可・特別教室ルール -->
+        <div id="s1-panel-rules" class="s1-subpanel">
+          <div class="rules-layout">
+            <!-- 専科・担任の勤務不可設定 -->
+            <div class="card">
+              <div class="card-header row-between">
+                <div>
+                  <h2 class="card-title">専科教員・勤務不可コマの設定</h2>
+                  <p class="card-desc">専科の音楽室担当・時短勤務・初任研などの勤務不可コマを登録します。</p>
+                </div>
+                <div class="pill-group" id="unavail-mode-pills">
+                  <button type="button" class="pill-btn active" data-umode="specialists">専科教員</button>
+                  <button type="button" class="pill-btn" data-umode="homerooms">5・6年担任</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="unavail-editor-grid">
+                  <div class="unavail-teacher-list-wrap">
+                    <div id="unavail-teacher-list" class="teacher-select-list"></div>
+                    <button type="button" id="btn-add-specialist" class="btn btn-outline btn-sm full-width mt-8">
+                      ＋ 専科を追加
+                    </button>
+                  </div>
+                  <div id="unavail-detail-editor" class="unavail-detail-editor"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 特別教室・ルールスイッチ -->
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">特別教室・時間割ルールの設定</h2>
+                <p class="card-desc">学校の施設条件や時間割編成のルールを設定します。</p>
+              </div>
+              <div class="card-body" id="rules-panel-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 下部CTA -->
+        <div class="bottom-cta-bar">
+          <div class="cta-info">設定は自動保存されています。準備ができたら自動編成へ進みましょう。</div>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-goto-step2">
+            ステップ②（順番どおり作成）へ進む →
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== ステップ② 順番どおり自動作成 ==================== -->
+      <section id="step-2" class="step-panel" aria-labelledby="nav-step-2">
+        <!-- メインアクションバー -->
+        <div class="card mb-16">
+          <div class="solver-action-bar">
+            <div class="solver-buttons-main">
+              <button type="button" id="btn-solve-all" class="btn btn-primary btn-lg">
+                ✨ すべて自動で一気に作成
+              </button>
+              <button type="button" id="btn-solve-reroll" class="btn btn-accent">
+                🎲 別パターンで再作成
+              </button>
+              <button type="button" id="btn-solve-next" class="btn btn-outline">
+                ▶ 次の1ステップだけ作成
+              </button>
+              <button type="button" id="btn-clear-unlocked" class="btn btn-danger-outline">
+                🔓 ピン留め以外をリセット
+              </button>
+            </div>
+            <div id="solver-meta-badge" class="solver-meta-badge"></div>
+          </div>
+        </div>
+
+        <!-- 結果サマリーバナー -->
+        <div id="step2-summary-banner" class="mb-16"></div>
+
+        <!-- 7段階ステップカード -->
+        <div class="card mb-16">
+          <div class="card-header row-between">
+            <div>
+              <h2 class="card-title">7段階の編成ステップ（制約の強い順）</h2>
+              <p class="card-desc">特別教室や専科の重なりを防ぐため、1から7の順番で確実に組み立てます。</p>
+            </div>
+            <span id="stage-progress-pill" class="pill pill-info">0 / 7 完了</span>
+          </div>
+          <div class="card-body">
+            <div id="stage-cards-grid" class="stage-cards-grid"></div>
+          </div>
+        </div>
+
+        <!-- ライブ時間割プレビュー -->
+        <div class="card">
+          <div class="card-header">
+            <div class="preview-header-top">
+              <div>
+                <h2 class="card-title">ライブ時間割プレビュー &amp; 📌 ピン留め</h2>
+                <p class="card-desc">気に入った授業セルをクリックすると「📌 ピン留め（固定）」できます。固定した授業は「別パターンで再作成」でも移動しません。</p>
+              </div>
+              <div class="preview-controls">
+                <span id="pin-count-badge" class="pill pill-info">📌 固定中: 0コマ</span>
+                <button type="button" id="btn-unpin-all-s2" class="btn btn-ghost btn-xs">📌 固定を全解除</button>
+              </div>
+            </div>
+            <div class="preview-filter-bar mt-12">
+              <div class="pill-group" id="s2-grade-pills">
+                <button type="button" class="pill-btn active" data-grade="6">6年</button>
+                <button type="button" class="pill-btn" data-grade="5">5年</button>
+                <button type="button" class="pill-btn" data-grade="4">4年</button>
+                <button type="button" class="pill-btn" data-grade="3">3年</button>
+                <button type="button" class="pill-btn" data-grade="2">2年</button>
+                <button type="button" class="pill-btn" data-grade="1">1年</button>
+                <button type="button" class="pill-btn" data-grade="all">全学年</button>
+              </div>
+              <div class="pill-group" id="s2-week-pills">
+                <button type="button" class="pill-btn active" data-week="both">A・B並記</button>
+                <button type="button" class="pill-btn" data-week="A">A週のみ</button>
+                <button type="button" class="pill-btn" data-week="B">B週のみ</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="s2-preview-grid"></div>
+          </div>
+        </div>
+
+        <!-- 下部CTA -->
+        <div class="bottom-cta-bar">
+          <button type="button" class="btn btn-outline" id="btn-back-step1">
+            ← ステップ①（持ち時数・条件）に戻る
+          </button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-goto-step3">
+            ステップ③（確認・微調整・Excel出力）へ進む →
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== ステップ③ 確認・微調整・Excel出力 ==================== -->
+      <section id="step-3" class="step-panel" aria-labelledby="nav-step-3">
+        <!-- 上部エクスポートバー -->
+        <div class="card export-bar-card mb-16">
+          <div class="export-bar-inner">
+            <div class="export-buttons">
+              <button type="button" id="btn-export-original" class="btn btn-primary">
+                📥 時間割一覧.xlsx（学校原本書式）
+              </button>
+              <button type="button" id="btn-export-standard" class="btn btn-success">
+                📥 時間割一覧.xlsx（標準・全シート付）
+              </button>
+              <button type="button" id="btn-export-workload" class="btn btn-outline">
+                📥 持ち授業数.xlsx
+              </button>
+              <button type="button" id="btn-export-json-step3" class="btn btn-ghost">
+                💾 作業データを保存(.json)
+              </button>
+            </div>
+            <div id="step3-audit-pill" class="audit-quick-pill"></div>
+          </div>
+        </div>
+
+        <!-- 4タブ切替 -->
+        <div class="subtab-bar" id="step3-tabs" role="tablist">
+          <button type="button" class="subtab-btn active" data-s3tab="classes" role="tab">
+            🏫 学級別一覧
+          </button>
+          <button type="button" class="subtab-btn" data-s3tab="teachers" role="tab">
+            👩‍🏫 教員別時間割
+          </button>
+          <button type="button" class="subtab-btn" data-s3tab="rooms" role="tab">
+            🔬 特別教室・体育の稼働表
+          </button>
+          <button type="button" class="subtab-btn" data-s3tab="audit" role="tab">
+            ✅ 自動チェック結果
+            <span id="badge-s3-audit" class="subtab-badge"></span>
+          </button>
+        </div>
+
+        <!-- Tab 1: 学級別一覧 -->
+        <div id="s3-panel-classes" class="s3-subpanel active">
+          <div class="card card-compact mb-12">
+            <div class="toolbar-row">
+              <div class="toolbar-left">
+                <div class="pill-group" id="s3-grade-pills">
+                  <button type="button" class="pill-btn active" data-grade="all">全学年</button>
+                  <button type="button" class="pill-btn" data-grade="6">6年</button>
+                  <button type="button" class="pill-btn" data-grade="5">5年</button>
+                  <button type="button" class="pill-btn" data-grade="4">4年</button>
+                  <button type="button" class="pill-btn" data-grade="3">3年</button>
+                  <button type="button" class="pill-btn" data-grade="2">2年</button>
+                  <button type="button" class="pill-btn" data-grade="1">1年</button>
+                </div>
+                <div class="pill-group" id="s3-week-pills">
+                  <button type="button" class="pill-btn active" data-week="both">A・B並記</button>
+                  <button type="button" class="pill-btn" data-week="A">A週のみ</button>
+                  <button type="button" class="pill-btn" data-week="B">B週のみ</button>
+                </div>
+              </div>
+              <div class="toolbar-right">
+                <button type="button" id="btn-undo" class="btn btn-outline btn-sm" disabled>
+                  ↩ 元に戻す
+                </button>
+                <button type="button" id="btn-unpin-all-s3" class="btn btn-ghost btn-sm">
+                  📌 固定を全解除
+                </button>
+              </div>
+            </div>
+            <div id="swap-status-bar" class="swap-status-bar mt-10"></div>
+          </div>
+
+          <div id="s3-classes-container"></div>
+        </div>
+
+        <!-- Tab 2: 教員別時間割 -->
+        <div id="s3-panel-teachers" class="s3-subpanel">
+          <div class="card card-compact mb-12">
+            <div class="toolbar-row">
+              <div class="pill-group" id="s3-teacher-filter-pills">
+                <button type="button" class="pill-btn active" data-tfilter="main">5・6年担任＋専科</button>
+                <button type="button" class="pill-btn" data-tfilter="upper">4〜6年担任＋専科</button>
+                <button type="button" class="pill-btn" data-tfilter="specialists">専科のみ</button>
+                <button type="button" class="pill-btn" data-tfilter="homerooms56">5・6年担任のみ</button>
+                <button type="button" class="pill-btn" data-tfilter="all">全担任＋専科</button>
+              </div>
+              <div class="pill-group" id="s3-teacher-week-pills">
+                <button type="button" class="pill-btn active" data-week="both">A・B並記</button>
+                <button type="button" class="pill-btn" data-week="A">A週のみ</button>
+                <button type="button" class="pill-btn" data-week="B">B週のみ</button>
+              </div>
+            </div>
+          </div>
+          <div id="s3-teachers-container"></div>
+        </div>
+
+        <!-- Tab 3: 特別教室・体育の稼働表 -->
+        <div id="s3-panel-rooms" class="s3-subpanel">
+          <div class="card card-compact mb-12">
+            <div class="toolbar-row">
+              <div class="toolbar-left">
+                <div class="pill-group" id="s3-room-week-pills">
+                  <button type="button" class="pill-btn active" data-week="A">A週の稼働状況</button>
+                  <button type="button" class="pill-btn" data-week="B">B週の稼働状況</button>
+                </div>
+                <span id="room-week-summary" class="text-muted text-sm"></span>
+              </div>
+              <div class="room-legend">
+                <span class="legend-item"><span class="legend-dot dot-ok"></span> 使用中</span>
+                <span class="legend-item"><span class="legend-dot dot-warn"></span> 共有/確認</span>
+                <span class="legend-item"><span class="legend-dot dot-err"></span> 重複/上限超</span>
+              </div>
+            </div>
+          </div>
+          <div id="s3-rooms-container"></div>
+        </div>
+
+        <!-- Tab 4: 自動チェック結果 -->
+        <div id="s3-panel-audit" class="s3-subpanel">
+          <div id="s3-audit-container"></div>
+        </div>
+
+        <!-- 下部ナビ -->
+        <div class="bottom-cta-bar">
+          <button type="button" class="btn btn-outline" id="btn-back-step2">
+            ← ステップ②（順番どおり作成）に戻る
+          </button>
+          <div class="cta-info">出力したExcelファイルは「学校原本書式」または「標準書式」のまま印刷・配布できます。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- モーダル: 新規作成（学級数指定） -->
+  <div id="modal-new-plan" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-new-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-new-title" class="modal-title">新規プランを作成（学級数指定）</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-new-plan" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <label class="field">
+            <span class="field-label">年度</span>
+            <input type="text" id="new-year" class="input" value="令和8年度">
+          </label>
+          <label class="field">
+            <span class="field-label">学校名</span>
+            <input type="text" id="new-school" class="input" placeholder="例: ○○小学校">
+          </label>
+        </div>
+        <label class="field mt-12">
+          <span class="field-label">時間割案の名前</span>
+          <input type="text" id="new-title" class="input" value="年度当初 時間割案">
+        </label>
+        <div class="field-label mt-16 mb-8">1〜6年生の学級数</div>
+        <div class="grade-counts-grid" id="new-counts-grid">
+          <label class="count-box"><span>1年</span><input type="number" min="1" max="10" value="4" data-new-grade="1"></label>
+          <label class="count-box"><span>2年</span><input type="number" min="1" max="10" value="4" data-new-grade="2"></label>
+          <label class="count-box"><span>3年</span><input type="number" min="1" max="10" value="5" data-new-grade="3"></label>
+          <label class="count-box"><span>4年</span><input type="number" min="1" max="10" value="5" data-new-grade="4"></label>
+          <label class="count-box"><span>5年</span><input type="number" min="1" max="10" value="5" data-new-grade="5"></label>
+          <label class="count-box"><span>6年</span><input type="number" min="1" max="10" value="5" data-new-grade="6"></label>
+        </div>
+        <label class="switch-row mt-16">
+          <input type="checkbox" id="new-has-special" checked>
+          <span class="switch-slider"></span>
+          <span class="switch-label-group">
+            <strong>特別支援学級の音楽（特支音楽）あり</strong>
+          </span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modal-new-plan">キャンセル</button>
+        <button type="button" class="btn btn-primary" id="btn-create-blank-confirm">この内容で新規作成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: 使い方ガイド -->
+  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-help-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="modal-help-title" class="modal-title">❓ 年度当初の時間割づくり 使い方ガイド</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-help" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body help-body">
+        <div class="help-step">
+          <h4>ステップ①：持ち時数・条件を整える</h4>
+          <p>お使いの「持ち授業数.xlsx」を画面にドロップするか、「R8データで今すぐ試す」「新規作成」から始めます。教科担任（5・6年、4年等）や週時数を入力すると、右側のパネルに<strong>教員ごとの持ち時数（最大・最小・差）</strong>と<strong>自クラス担当チェック</strong>が自動計算されます。</p>
+          <p>「C 専科・勤務不可・特別教室ルール」では、時短勤務（1・5・6校時不可）のワンクリック設定や、初任研などの勤務不可コマ、図工室の運用モードを設定できます。</p>
+        </div>
+        <div class="help-step">
+          <h4>ステップ②：順番どおりに自動作成する</h4>
+          <p>特別教室や専科の制約が強い教科から順に、<strong>1.理科 → 2.音楽 → 3.家庭科 → 4.図工・GS・書写 → 5.6年 → 6.5年 → 7.4年・1〜3年</strong>の7段階で編成します。「✨ すべて自動で一気に作成」を押すと一括で作成され、「▶ 次の1ステップだけ作成」で1段階ずつ確認しながら進めることもできます。</p>
+          <p><strong>📌 ピン留め：</strong> プレビューの授業セルをクリックすると固定（📌）できます。「🎲 別パターンで再作成」を押しても、ピン留めした授業は動かず他のコマだけを再編成できます。</p>
+        </div>
+        <div class="help-step">
+          <h4>ステップ③：確認・微調整・Excel出力</h4>
+          <ul>
+            <li><strong>学級別一覧：</strong> 同じ学級内で2つの授業セルをクリックして入れ替えできます。選択中は<strong>緑枠＝問題なく入れ替え可能</strong>、<strong>赤枠＝制約に反する理由あり</strong>として表示されます（赤枠にマウスを合わせると理由が確認できます）。</li>
+            <li><strong>教員別時間割：</strong> 5・6年担任と専科教員の持ちコマや空きコマ、勤務不可（✖）をA/B両週で確認できます。</li>
+            <li><strong>特別教室・体育の稼働表：</strong> 理科室・音楽室①②・家庭科室・図工室の予約状況と、体育の同時実施学級数を確認できます。</li>
+            <li><strong>Excel出力：</strong> 学校原本書式のまま1シートに出力する「時間割一覧.xlsx（学校原本書式）」と、全学級数に対応し4シート構成で出力する「標準・全シート付」を選べます。</li>
+          </ul>
+        </div>
+        <div class="help-step">
+          <h4>A週・B週について</h4>
+          <p>1.5時間や2.5時間の教科（3〜6年の音楽・図工、5・6年の家庭科・体育など）は、A週とB週で隔週バランスをとって配置されます。A週とB週で授業が同じ場合は統合表示、異なる場合は上下2段（上段A週・下段B週）で出力・表示されます。</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-help">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: 確認ダイアログ -->
+  <div id="modal-confirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="modal-confirm-title" class="modal-title">確認</h3>
+        <button type="button" class="modal-close" id="btn-confirm-cancel-x" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="modal-confirm-message" class="confirm-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="btn-confirm-cancel">キャンセル</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-ok">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ビジーオーバーレイ -->
+  <div id="busy-overlay" class="busy-overlay hidden" role="alert" aria-live="assertive">
+    <div class="busy-card">
+      <div class="spinner"></div>
+      <div id="busy-text" class="busy-text">処理しています...</div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- スクリプト読み込み順（厳守） -->
+  <script src="excel-layouts.js"></script>
+  <script src="excel-io.js"></script>
+  <script src="solver.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
