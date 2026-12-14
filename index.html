@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>年度当初の時間割づくり（自動編成版）</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><rect x='6' y='8' width='20' height='16' rx='2' fill='none' stroke='white' stroke-width='2'/><line x1='6' y1='13' x2='26' y2='13' stroke='white' stroke-width='2'/><line x1='13' y1='13' x2='13' y2='24' stroke='white' stroke-width='2'/><line x1='19' y1='13' x2='19' y2='24' stroke='white' stroke-width='2'/></svg>">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -94,11 +95,14 @@
               <input type="file" id="input-import-xlsx" accept=".xlsx" hidden>
             </div>
             <div class="action-hero-buttons">
-              <button type="button" id="btn-load-r8" class="btn btn-primary">
-                📘 R8データで今すぐ試す
+              <button type="button" id="btn-load-sample" class="btn btn-primary">
+                📘 参考例データで試す
               </button>
               <button type="button" id="btn-open-new-plan" class="btn btn-outline">
                 ✨ 新規作成（学級数指定）
+              </button>
+              <button type="button" id="btn-open-colors-s1" class="btn btn-outline">
+                🎨 教科の色設定
               </button>
             </div>
           </div>
@@ -144,7 +148,7 @@
                 <div class="form-grid-2">
                   <label class="field">
                     <span class="field-label">年度</span>
-                    <input type="text" id="meta-year" class="input" placeholder="例: 令和8年度">
+                    <input type="text" id="meta-year" class="input" placeholder="例: 新年度">
                   </label>
                   <label class="field">
                     <span class="field-label">学校名</span>
@@ -153,7 +157,7 @@
                 </div>
                 <label class="field mt-12">
                   <span class="field-label">時間割案の名前</span>
-                  <input type="text" id="meta-title" class="input" placeholder="例: 令和8年度 時間割案">
+                  <input type="text" id="meta-title" class="input" placeholder="例: 年度当初 時間割案">
                 </label>
 
                 <div class="divider"></div>
@@ -325,12 +329,12 @@
           </div>
         </div>
 
-        <!-- ライブ時間割プレビュー（R8原本一覧対応） -->
+        <!-- ライブ時間割プレビュー（横並び一覧対応） -->
         <div class="card" id="s2-preview-card">
           <div class="card-header">
             <div class="preview-header-top">
               <div>
-                <h2 class="card-title">ライブ時間割一覧（R8原本形式） &amp; 📌 ピン留め</h2>
+                <h2 class="card-title">ライブ時間割一覧（Excelと同じ形式） &amp; 📌 ピン留め</h2>
                 <p class="card-desc">段階を実行すると対象学年の一覧へ自動切替し、該当教科を強調表示します。セルをクリックすると「📌 ピン留め（固定）」でき、別案作成でも動きません。</p>
               </div>
               <div class="preview-controls">
@@ -341,7 +345,7 @@
             </div>
             <div class="preview-filter-bar mt-12">
               <div class="pill-group" id="s2-viewmode-pills">
-                <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（R8形式）</button>
+                <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（横並び）</button>
                 <button type="button" class="pill-btn" data-view="cards">🃏 学級カード</button>
               </div>
               <div class="pill-group" id="s2-grade-pills">
@@ -353,7 +357,7 @@
                 <button type="button" class="pill-btn" data-grade="3">3年</button>
                 <button type="button" class="pill-btn" data-grade="2">2年</button>
                 <button type="button" class="pill-btn" data-grade="1">1年</button>
-                <button type="button" class="pill-btn" data-grade="all-asc">全校（1〜6年・原本順）</button>
+                <button type="button" class="pill-btn" data-grade="all-asc">全校（1〜6年）</button>
               </div>
               <div class="pill-group" id="s2-week-pills">
                 <button type="button" class="pill-btn active" data-week="both">A・B並記</button>
@@ -393,13 +397,16 @@
           <div class="export-bar-inner">
             <div class="export-buttons">
               <button type="button" id="btn-export-original" class="btn btn-primary">
-                📥 時間割一覧.xlsx（学校原本書式）
+                📥 時間割一覧.xlsx（学校書式・絞込付）
               </button>
               <button type="button" id="btn-export-standard" class="btn btn-success">
                 📥 時間割一覧.xlsx（標準・全シート付）
               </button>
               <button type="button" id="btn-export-workload" class="btn btn-outline">
                 📥 持ち授業数.xlsx
+              </button>
+              <button type="button" id="btn-open-colors-s3" class="btn btn-outline">
+                🎨 教科の色設定
               </button>
               <button type="button" id="btn-export-json-step3" class="btn btn-ghost">
                 💾 作業データを保存(.json)
@@ -432,11 +439,11 @@
             <div class="toolbar-row">
               <div class="toolbar-left">
                 <div class="pill-group" id="s3-viewmode-pills">
-                  <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（R8形式）</button>
+                  <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（横並び）</button>
                   <button type="button" class="pill-btn" data-view="cards">🃏 学級カード</button>
                 </div>
                 <div class="pill-group" id="s3-grade-pills">
-                  <button type="button" class="pill-btn active" data-grade="all-asc">全校（1〜6年・原本順）</button>
+                  <button type="button" class="pill-btn active" data-grade="all-asc">全校（1〜6年）</button>
                   <button type="button" class="pill-btn" data-grade="6">6年</button>
                   <button type="button" class="pill-btn" data-grade="6-5">6・5年</button>
                   <button type="button" class="pill-btn" data-grade="5">5年</button>
@@ -450,6 +457,28 @@
                   <button type="button" class="pill-btn" data-week="A">A週のみ</button>
                   <button type="button" class="pill-btn" data-week="B">B週のみ</button>
                 </div>
+                <label class="inline-check">
+                  <span>🔍 教科絞込</span>
+                  <select id="s3-subject-filter" class="input input-sm" style="width:auto;min-width:110px;padding:3px 8px;">
+                    <option value="">すべて表示</option>
+                    <option value="jp">国語</option>
+                    <option value="math">算数</option>
+                    <option value="science">理科</option>
+                    <option value="social">社会</option>
+                    <option value="music">音楽</option>
+                    <option value="art">図工</option>
+                    <option value="home">家庭科</option>
+                    <option value="pe">体育</option>
+                    <option value="gs">外国語(GS)</option>
+                    <option value="writing">書写</option>
+                    <option value="ethics">道徳</option>
+                    <option value="activity">学活</option>
+                    <option value="integrated">総合</option>
+                    <option value="life">生活</option>
+                    <option value="jp_math">国・算</option>
+                    <option value="club">クラブ</option>
+                  </select>
+                </label>
                 <label class="inline-check">
                   <input type="checkbox" id="s3-include-teachers" checked />
                   <span>担任・専科行も表示</span>
@@ -539,7 +568,7 @@
         <div class="form-grid-2">
           <label class="field">
             <span class="field-label">年度</span>
-            <input type="text" id="new-year" class="input" value="令和8年度">
+            <input type="text" id="new-year" class="input" value="新年度">
           </label>
           <label class="field">
             <span class="field-label">学校名</span>
@@ -552,15 +581,15 @@
         </label>
         <div class="field-label mt-16 mb-8">1〜6年生の学級数</div>
         <div class="grade-counts-grid" id="new-counts-grid">
-          <label class="count-box"><span>1年</span><input type="number" min="1" max="10" value="4" data-new-grade="1"></label>
-          <label class="count-box"><span>2年</span><input type="number" min="1" max="10" value="4" data-new-grade="2"></label>
-          <label class="count-box"><span>3年</span><input type="number" min="1" max="10" value="5" data-new-grade="3"></label>
-          <label class="count-box"><span>4年</span><input type="number" min="1" max="10" value="5" data-new-grade="4"></label>
-          <label class="count-box"><span>5年</span><input type="number" min="1" max="10" value="5" data-new-grade="5"></label>
-          <label class="count-box"><span>6年</span><input type="number" min="1" max="10" value="5" data-new-grade="6"></label>
+          <label class="count-box"><span>1年</span><input type="number" min="1" max="10" value="3" data-new-grade="1"></label>
+          <label class="count-box"><span>2年</span><input type="number" min="1" max="10" value="3" data-new-grade="2"></label>
+          <label class="count-box"><span>3年</span><input type="number" min="1" max="10" value="3" data-new-grade="3"></label>
+          <label class="count-box"><span>4年</span><input type="number" min="1" max="10" value="3" data-new-grade="4"></label>
+          <label class="count-box"><span>5年</span><input type="number" min="1" max="10" value="3" data-new-grade="5"></label>
+          <label class="count-box"><span>6年</span><input type="number" min="1" max="10" value="3" data-new-grade="6"></label>
         </div>
         <label class="switch-row mt-16">
-          <input type="checkbox" id="new-has-special" checked>
+          <input type="checkbox" id="new-has-special">
           <span class="switch-slider"></span>
           <span class="switch-label-group">
             <strong>特別支援学級の音楽（特支音楽）あり</strong>
@@ -570,6 +599,25 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-close-modal="modal-new-plan">キャンセル</button>
         <button type="button" class="btn btn-primary" id="btn-create-blank-confirm">この内容で新規作成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル: 教科の色設定 -->
+  <div id="modal-colors" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-colors-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="modal-colors-title" class="modal-title">🎨 教科ごとの表示色・Excel出力色の設定</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-colors" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="card-desc mb-12">各教科の背景色を変更できます。ここで設定した色は<strong>画面の時間割一覧</strong>と<strong>出力するExcelファイル</strong>の両方に反映されます。</p>
+        <div id="color-picker-grid" class="color-picker-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btn-reset-colors">↺ 初期色に戻す</button>
+        <button type="button" class="btn btn-ghost" data-close-modal="modal-colors">閉じる</button>
+        <button type="button" class="btn btn-primary" id="btn-save-colors">保存して反映</button>
       </div>
     </div>
   </div>
@@ -584,21 +632,21 @@
       <div class="modal-body help-body">
         <div class="help-step">
           <h4>ステップ①：持ち時数・条件を整える</h4>
-          <p>お使いの「持ち授業数.xlsx」を画面にドロップするか、「R8データで今すぐ試す」「新規作成」から始めます。教科担任（5・6年、4年等）や週時数を入力すると、右側のパネルに<strong>教員ごとの持ち時数（最大・最小・差）</strong>と<strong>自クラス担当チェック</strong>が自動計算されます。</p>
-          <p>「C 専科・勤務不可・特別教室ルール」では、時短勤務（1・5・6校時不可）のワンクリック設定や、初任研などの勤務不可コマ、図工室の運用モードを設定できます。</p>
+          <p>お使いの「持ち授業数.xlsx」を画面にドロップするか、「参考例データで試す」「新規作成」から始めます。教科担任（5・6年、4年等）や週時数を入力すると、右側のパネルに<strong>教員ごとの持ち時数（最大・最小・差）</strong>と<strong>自クラス担当チェック</strong>が自動計算されます。</p>
+          <p>「C 専科・勤務不可・特別教室ルール」では、時短勤務（1・5・6校時不可）のワンクリック設定や、初任研などの勤務不可コマ、図工室の運用モードを設定できます。「🎨 教科の色設定」から教科ごとの色も自由に変更できます。</p>
         </div>
         <div class="help-step">
           <h4>ステップ②：順番どおりに自動作成する</h4>
-          <p>特別教室や専科の制約が強い教科から順に、<strong>1.理科 → 2.音楽 → 3.家庭科 → 4.図工・GS・書写 → 5.6年 → 6.5年 → 7.4年・1〜3年</strong>の7段階で編成します。「✨ すべて自動で一気に作成」を押すと一括で作成され、「▶ 次の1ステップだけ作成」で1段階ずつ確認しながら進めることもできます。</p>
+          <p>特別教室や専科の制約が強い教科から順に、<strong>1.理科 → 2.音楽 → 3.家庭科 → 4.図工・GS・書写 → 5.6年 → 6.5年 → 7.4年・1〜3年</strong>の7段階で編成します。「▶ 段階◯を作成する」で1段階ずつ対象学年の一覧を確認しながら進めることも、一括作成することもできます。</p>
           <p><strong>📌 ピン留め：</strong> プレビューの授業セルをクリックすると固定（📌）できます。「🎲 別パターンで再作成」を押しても、ピン留めした授業は動かず他のコマだけを再編成できます。</p>
         </div>
         <div class="help-step">
           <h4>ステップ③：確認・微調整・Excel出力</h4>
           <ul>
-            <li><strong>学級別一覧：</strong> 同じ学級内で2つの授業セルをクリックして入れ替えできます。選択中は<strong>緑枠＝問題なく入れ替え可能</strong>、<strong>赤枠＝制約に反する理由あり</strong>として表示されます（赤枠にマウスを合わせると理由が確認できます）。</li>
+            <li><strong>学級別一覧：</strong> 同じ学級内で2つの授業セルをクリックして入れ替えできます。選択中は<strong>緑枠＝問題なく入れ替え可能</strong>、<strong>赤枠＝制約に反する理由あり</strong>として表示されます。「🔍 教科絞込」で国語・算数など特定教科だけを強調表示することもできます。</li>
             <li><strong>教員別時間割：</strong> 5・6年担任と専科教員の持ちコマや空きコマ、勤務不可（✖）をA/B両週で確認できます。</li>
             <li><strong>特別教室・体育の稼働表：</strong> 理科室・音楽室①②・家庭科室・図工室の予約状況と、体育の同時実施学級数を確認できます。</li>
-            <li><strong>Excel出力：</strong> 学校原本書式のまま1シートに出力する「時間割一覧.xlsx（学校原本書式）」と、全学級数に対応し4シート構成で出力する「標準・全シート付」を選べます。</li>
+            <li><strong>Excel出力：</strong> 教科カラー・4階層罫線・F1セルの教科絞込ドロップダウン付き「時間割一覧」と、Excelオートフィルタ対応の「絞込・並替リスト」シートを出力します。</li>
           </ul>
         </div>
         <div class="help-step">
@@ -641,7 +689,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- スクリプト読み込み順（厳守） -->
-  <script src="excel-layouts.js"></script>
   <script src="excel-io.js"></script>
   <script src="solver.js"></script>
   <script src="app.js"></script>

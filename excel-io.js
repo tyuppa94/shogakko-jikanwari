@@ -1,25 +1,10 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    var layouts = null;
-    try {
-      layouts = require('./excel-layouts.js');
-    } catch (e) {}
-    if (!layouts || !layouts.workload || !layouts.timetable) {
-      try {
-        var fs = require('fs');
-        var path = require('path');
-        var code = fs.readFileSync(path.join(__dirname, 'excel-layouts.js'), 'utf8');
-        layouts = new Function(code + '; return typeof ORIGINAL_TEMPLATES !== "undefined" ? ORIGINAL_TEMPLATES : null;')();
-      } catch (e2) {}
-    }
-    if (!layouts && typeof globalThis !== 'undefined' && globalThis.ORIGINAL_TEMPLATES) {
-      layouts = globalThis.ORIGINAL_TEMPLATES;
-    }
-    module.exports = factory(layouts, root);
+    module.exports = factory(root);
   } else {
-    root.TimetableIO = factory(root.ORIGINAL_TEMPLATES || null, root);
+    root.TimetableIO = factory(root);
   }
-}(typeof globalThis !== 'undefined' ? globalThis : this, function (ORIGINAL_TEMPLATES, root) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
   // =========================================================================
@@ -575,42 +560,66 @@
     return { list: list, labels: labels };
   }
 
-  function makeUnavailableKyomu() {
-    var list = [
-      { day: 0, period: 1 },
-      { day: 0, period: 2 },
-      { day: 0, period: 3 },
-      { day: 0, period: 4 },
-      { day: 2, period: 5 }
-    ];
-    var labels = {
-      '0-1': '✖',
-      '0-2': '✖',
-      '0-3': '✖',
-      '0-4': '✖',
-      '2-5': '初任研'
-    };
-    return { list: list, labels: labels };
+  // 参考時間割一覧の配色をベースにした初期教科カラー（画面・Excel共通、設定から変更可能）
+  var DEFAULT_SUBJECT_COLORS = {
+    jp: '#FFD6D6',         // 国語（赤・桃系）
+    writing: '#FDE2E4',    // 書写（薄桃系）
+    social: '#FFF5B8',     // 社会（黄系）
+    math: '#CFE8FF',       // 算数（水色系）
+    science: '#C9F0A8',    // 理科（黄緑系）
+    life: '#E2F4C5',       // 生活（若草系）
+    music: '#FFD6EA',      // 音楽（ピンク系）
+    art: '#FCE4A6',        // 図工（山吹・黄土系）
+    home: '#FFE0B2',       // 家庭科（オレンジ系）
+    pe: '#B8F5D8',         // 体育（エメラルド緑系）
+    ethics: '#E9D5FF',     // 道徳（薄紫系）
+    activity: '#CCFBF1',   // 学活（ミント水色系）
+    integrated: '#E0F2FE', // 総合（空色系）
+    gs: '#DDD6F3',         // 外国語/GS（ラベンダー系）
+    jp_math: '#E0E7FF',    // 国・算（薄藍系）
+    club: '#E2E8F0'        // クラブ・委員会（グレー系）
+  };
+
+  function normalizeHexColor(val, fallback) {
+    var fb = fallback || '#FFFFFF';
+    if (!val || typeof val !== 'string') return fb;
+    var s = val.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(s)) return '#' + s.toUpperCase();
+    return fb;
   }
 
-  function createR8Specialists() {
-    var kyomu = makeUnavailableKyomu();
-    var st6 = makeUnavailableShortTime();
-    var st7 = makeUnavailableShortTime();
+  function getSubjectColorHex(plan, subject) {
+    var def = DEFAULT_SUBJECT_COLORS[subject] || '#FFFFFF';
+    if (plan && plan.subjectColors && plan.subjectColors[subject]) {
+      return normalizeHexColor(plan.subjectColors[subject], def);
+    }
+    return def;
+  }
+
+  function getSubjectColorArgb(plan, subject) {
+    return 'FF' + getSubjectColorHex(plan, subject).slice(1);
+  }
+
+  function getContrastTextHex(hexColor) {
+    var hex = normalizeHexColor(hexColor, '#FFFFFF').slice(1);
+    var r = parseInt(hex.slice(0, 2), 16);
+    var g = parseInt(hex.slice(2, 4), 16);
+    var b = parseInt(hex.slice(4, 6), 16);
+    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    return lum < 138 ? '#FFFFFF' : '#0F172A';
+  }
+
+  function getContrastTextArgb(hexColor) {
+    return 'FF' + getContrastTextHex(hexColor).slice(1);
+  }
+
+  function createSampleSpecialists() {
+    var stArt = makeUnavailableShortTime();
     return [
       {
-        id: 'spec_kyomu',
-        name: '教務主任',
-        roleLabel: '６年理科',
-        musicRoom: null,
-        shortTime: false,
-        unavailable: kyomu.list,
-        unavailableLabel: kyomu.labels,
-        notes: '月1〜4不可、水5初任研'
-      },
-      {
-        id: 'spec_honbu1',
-        name: '本部１',
+        id: 'spec_science',
+        name: '理科専科',
         roleLabel: '5年・6年理科',
         musicRoom: null,
         shortTime: false,
@@ -619,9 +628,9 @@
         notes: ''
       },
       {
-        id: 'spec_honbu2',
-        name: '本部２',
-        roleLabel: '3年・5年音楽・特支',
+        id: 'spec_music1',
+        name: '音楽専科①',
+        roleLabel: '3年・5年音楽',
         musicRoom: 'music1',
         shortTime: false,
         unavailable: [],
@@ -629,8 +638,8 @@
         notes: '音楽室①'
       },
       {
-        id: 'spec_honbu3',
-        name: '本部３',
+        id: 'spec_music2',
+        name: '音楽専科②',
         roleLabel: '4年・6年音楽',
         musicRoom: 'music2',
         shortTime: false,
@@ -639,8 +648,8 @@
         notes: '音楽室②'
       },
       {
-        id: 'spec_honbu4',
-        name: '本部４（山縣）',
+        id: 'spec_gs',
+        name: '外国語専科',
         roleLabel: '5年・6年G・S',
         musicRoom: null,
         shortTime: false,
@@ -649,9 +658,9 @@
         notes: ''
       },
       {
-        id: 'spec_honbu5',
-        name: '本部５',
-        roleLabel: '3年・4年図工',
+        id: 'spec_art1',
+        name: '図工専科①',
+        roleLabel: '3年・4年・6年図工',
         musicRoom: null,
         shortTime: false,
         unavailable: [],
@@ -659,40 +668,30 @@
         notes: ''
       },
       {
-        id: 'spec_honbu6',
-        name: '本部６',
-        roleLabel: '6年図工・4年書写',
+        id: 'spec_art2',
+        name: '図工・書写専科',
+        roleLabel: '5年図工・4年書写（時短）',
         musicRoom: null,
         shortTime: true,
-        unavailable: st6.list,
-        unavailableLabel: st6.labels,
-        notes: '時短勤務（1・5・6校時不可）'
+        unavailable: stArt.list,
+        unavailableLabel: stArt.labels,
+        notes: '時短勤務サンプル（2〜4校時のみ勤務）'
       },
       {
-        id: 'spec_honbu7',
-        name: '本部７',
-        roleLabel: '5年図工・3年書写',
-        musicRoom: null,
-        shortTime: true,
-        unavailable: st7.list,
-        unavailableLabel: st7.labels,
-        notes: '時短勤務（1・5・6校時不可）'
-      },
-      {
-        id: 'spec_honbu8',
-        name: '本部８',
-        roleLabel: '1年補助・補教',
+        id: 'spec_kyomu',
+        name: '教務主任',
+        roleLabel: '3年書写',
         musicRoom: null,
         shortTime: false,
-        unavailable: [],
-        unavailableLabel: {},
-        notes: ''
+        unavailable: [{ day: 0, period: 1 }, { day: 0, period: 2 }],
+        unavailableLabel: { '0-1': '✖', '0-2': '✖' },
+        notes: '月1・2校時は校務会議（架空サンプル）'
       }
     ];
   }
 
-  function createR8PresetPlan() {
-    var counts = { 1: 4, 2: 5, 3: 5, 4: 6, 5: 5, 6: 5 };
+  function createSamplePresetPlan() {
+    var counts = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3 };
     var homeroomNames = {};
     var homeroomUnavailable = {};
     var assignments = {};
@@ -713,73 +712,58 @@
     }
 
     // 3年専科
-    for (var c3 = 1; c3 <= 5; c3++) {
-      assignments['3-' + c3].writing = 'spec_honbu7';
-      assignments['3-' + c3].music = 'spec_honbu2';
-      assignments['3-' + c3].art = 'spec_honbu5';
+    for (var c3 = 1; c3 <= 3; c3++) {
+      assignments['3-' + c3].writing = 'spec_kyomu';
+      assignments['3-' + c3].music = 'spec_music1';
+      assignments['3-' + c3].art = 'spec_art1';
     }
 
-    // 4年教科担任＋専科
-    for (var c4 = 1; c4 <= 6; c4++) {
-      var pairBase = c4 <= 2 ? 1 : (c4 <= 4 ? 3 : 5);
-      assignments['4-' + c4].jp = '4-' + pairBase;
-      assignments['4-' + c4].math = '4-' + (pairBase + 1);
-      assignments['4-' + c4].writing = 'spec_honbu6';
-      assignments['4-' + c4].music = 'spec_honbu3';
-      assignments['4-' + c4].art = 'spec_honbu5';
+    // 4年専科
+    for (var c4 = 1; c4 <= 3; c4++) {
+      assignments['4-' + c4].writing = 'spec_art2';
+      assignments['4-' + c4].music = 'spec_music2';
+      assignments['4-' + c4].art = 'spec_art1';
     }
 
-    // 5年教科担任＋専科 (R8_持ち授業数（最新）.xlsx 記載どおり)
-    for (var c5 = 1; c5 <= 5; c5++) {
-      var id5 = '5-' + c5;
-      assignments[id5].social = '5-1';
-      assignments[id5].writing = (c5 === 1 || c5 === 4 || c5 === 5) ? '5-1' : ('5-' + c5);
-      assignments[id5].jp = c5 <= 2 ? '5-2' : '5-5';
-      assignments[id5].pe = c5 <= 3 ? '5-2' : '5-5';
-      assignments[id5].math = c5 <= 3 ? '5-3' : '5-4';
-      assignments[id5].home = c5 === 3 ? '5-3' : '5-4';
-      assignments[id5].science = 'spec_honbu1';
-      assignments[id5].music = 'spec_honbu2';
-      assignments[id5].art = 'spec_honbu7';
-      assignments[id5].gs = 'spec_honbu4';
-    }
-
-    // 6年教科担任＋専科 (R8_持ち授業数（最新）.xlsx 記載どおり)
-    for (var c6 = 1; c6 <= 5; c6++) {
-      var id6 = '6-' + c6;
-      assignments[id6].social = '6-1';
-      assignments[id6].writing = (c6 === 1 || c6 === 5) ? '6-1' : ('6-' + c6);
-      assignments[id6].jp = c6 <= 2 ? '6-2' : '6-5';
-      assignments[id6].pe = c6 <= 3 ? '6-2' : '6-5';
-      assignments[id6].math = c6 <= 3 ? '6-3' : '6-4';
-      assignments[id6].home = c6 === 3 ? '6-3' : '6-4';
-      assignments[id6].science = c6 <= 3 ? 'spec_kyomu' : 'spec_honbu1';
-      assignments[id6].music = 'spec_honbu3';
-      assignments[id6].art = 'spec_honbu6';
-      assignments[id6].gs = 'spec_honbu4';
+    // 5年・6年 教科担任制（3学級モデル：1組=国語・家庭、2組=算数、3組=社会・体育）＋専科
+    for (var g56 = 5; g56 <= 6; g56++) {
+      for (var c56 = 1; c56 <= 3; c56++) {
+        var id56 = g56 + '-' + c56;
+        assignments[id56].jp = g56 + '-1';
+        assignments[id56].home = g56 + '-1';
+        assignments[id56].math = g56 + '-2';
+        assignments[id56].social = g56 + '-3';
+        assignments[id56].pe = g56 + '-3';
+        assignments[id56].writing = id56;
+        assignments[id56].science = 'spec_science';
+        assignments[id56].music = g56 === 5 ? 'spec_music1' : 'spec_music2';
+        assignments[id56].art = g56 === 5 ? 'spec_art2' : 'spec_art1';
+        assignments[id56].gs = 'spec_gs';
+      }
     }
 
     return normalizePlan({
       meta: {
-        year: '令和8年度',
-        school: '',
-        title: '令和8年度 時間割（30学級＋たけのこ）',
+        year: 'サンプル年度',
+        school: 'サンプル小学校',
+        title: '参考例（各学年3学級・全18学級）',
         updatedAt: formatDateJa()
       },
       counts: counts,
-      hasSpecialNeeds: true,
+      hasSpecialNeeds: false,
       periods: deepClone(DEFAULT_PERIODS),
-      specialists: createR8Specialists(),
+      specialists: createSampleSpecialists(),
       homeroomNames: homeroomNames,
       homeroomUnavailable: homeroomUnavailable,
       assignments: assignments,
       hours: hours,
       rules: deepClone(DEFAULT_RULES),
+      subjectColors: deepClone(DEFAULT_SUBJECT_COLORS),
       timetable: createEmptyTimetableForClasses(counts),
       extraSlots: [],
       completedStages: [],
       importNotices: [
-        'R8年度標準プリセット（全30学級＋たけのこ、5年4組=算数45・家庭1245 / 5年5組=国語345・体育45、教務主任=月1-4・水5初任研、本部6・7=時短）を読み込みました。'
+        '参考例データ（サンプル小学校・各学年3学級・全18学級、5・6年教科担任制、専科・時短勤務サンプル付き）を読み込みました。自校の「持ち授業数.xlsx」を読み込むか「新規作成」で上書きできます。'
       ]
     });
   }
@@ -938,7 +922,7 @@
 
     return normalizePlan({
       meta: {
-        year: opts.year || '令和8年度',
+        year: opts.year || '新年度',
         school: opts.school || '',
         title: opts.title || '新規時間割案',
         updatedAt: formatDateJa()
@@ -952,6 +936,7 @@
       assignments: assignments,
       hours: hours,
       rules: deepClone(DEFAULT_RULES),
+      subjectColors: deepClone(DEFAULT_SUBJECT_COLORS),
       timetable: createEmptyTimetableForClasses(counts),
       extraSlots: [],
       completedStages: [],
@@ -960,14 +945,14 @@
   }
 
   function normalizePlan(rawPlan) {
-    var p = rawPlan ? deepClone(rawPlan) : createR8PresetPlan();
+    var p = rawPlan ? deepClone(rawPlan) : createSamplePresetPlan();
     p.meta = p.meta || {};
-    p.meta.year = p.meta.year || '令和8年度';
+    p.meta.year = p.meta.year || '新年度';
     p.meta.school = p.meta.school || '';
     p.meta.title = p.meta.title || '時間割';
     p.meta.updatedAt = p.meta.updatedAt || formatDateJa();
 
-    p.counts = p.counts || { 1: 4, 2: 5, 3: 5, 4: 6, 5: 5, 6: 5 };
+    p.counts = p.counts || { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3 };
     for (var g = 1; g <= 6; g++) {
       var cnt = parseInt(p.counts[g], 10);
       p.counts[g] = isNaN(cnt) ? 0 : Math.max(0, Math.min(12, cnt));
@@ -996,6 +981,13 @@
       p.rules.artRoomMode = 'shared';
     }
     p.rules.maxSimultaneousPe = Math.max(1, parseInt(p.rules.maxSimultaneousPe, 10) || 6);
+
+    p.subjectColors = p.subjectColors || {};
+    var scKeys = Object.keys(DEFAULT_SUBJECT_COLORS);
+    for (var sck = 0; sck < scKeys.length; sck++) {
+      var subKey = scKeys[sck];
+      p.subjectColors[subKey] = normalizeHexColor(p.subjectColors[subKey], DEFAULT_SUBJECT_COLORS[subKey]);
+    }
 
     p.specialists = Array.isArray(p.specialists) ? p.specialists : [];
     for (var si = 0; si < p.specialists.length; si++) {
@@ -1131,7 +1123,7 @@
       }
     }
 
-    // 特支（たけのこ）の音楽分（2h相当）が専科にあれば集計に加味（extraSlotsに存在するか特支担当専科）
+    // 特別支援学級の音楽分（2h相当）が専科にあれば集計に加味（extraSlotsに存在するか特支担当専科）
     if (p.hasSpecialNeeds) {
       var tokushiSpec = null;
       for (var j = 0; j < p.specialists.length; j++) {
@@ -1351,7 +1343,7 @@
       var nm = toHankaku(specialists[i].name).replace(/\s+/g, '');
       if (nm === target) return specialists[i];
     }
-    // 2. 括弧除去後一致（例: 本部4 <-> 本部4（山縣））
+    // 2. 括弧除去後一致（例: 専科A <-> 専科A（担当））
     for (var j = 0; j < specialists.length; j++) {
       var nm2 = toHankaku(specialists[j].name).replace(/\s+/g, '');
       var base2 = nm2.replace(/[（(][^）)]*[）)]/g, '');
@@ -1377,7 +1369,7 @@
     var titleText = sheet.cells[colMap.classCol + '1'] || sheet.cells['A1'] || '';
     var normTitle = toHankaku(String(titleText));
     var yearMatch = /(令和\s*\d+\s*年度|R\s*\d+年度?)/i.exec(normTitle);
-    var yearStr = yearMatch ? yearMatch[1].replace(/\s+/g, '') : '令和8年度';
+    var yearStr = yearMatch ? yearMatch[1].replace(/\s+/g, '') : '新年度';
 
     var rowNums = Object.keys(sheet.rows).map(Number).sort(function (a, b) { return a - b; });
     var classRows = [];
@@ -1406,14 +1398,15 @@
         continue;
       }
 
-      if (aNorm.indexOf('たけのこ') >= 0 || aNorm.indexOf('特別支援') >= 0 || aNorm.indexOf('特支') >= 0) {
+      if (aNorm.indexOf('特別支援') >= 0 || aNorm.indexOf('特支') >= 0 || aNorm.indexOf('支援学級') >= 0 ||
+          (!/^\d+年/.test(aNorm) && /^[^\d]+1組$/.test(aNorm))) {
         hasSpecialNeeds = true;
         inSpecialNeeds = true;
         currentGrade = 0;
         continue;
       }
 
-      // 学級行の判定（6年2〜5組も正しく読むため、特支の2〜6組を除いて先に判定）
+      // 学級行の判定（特支の2〜6組を除いて先に判定）
       var gm = /^(\d+)年(?:(\d+)組)?$/.exec(aNorm);
       var cm = /^(\d+)組$/.exec(aNorm);
       if (gm) {
@@ -1424,7 +1417,7 @@
         continue;
       }
       if (cm) {
-        if (inSpecialNeeds) continue; // たけのこ2〜6組をスキップ
+        if (inSpecialNeeds) continue; // 特別支援学級の2組以降をスキップ
         if (currentGrade >= 1 && currentGrade <= 6) {
           var clsNum2 = parseInt(cm[1], 10);
           classRows.push({ rNum: rNum, grade: currentGrade, cls: clsNum2, row: row });
@@ -1929,7 +1922,7 @@
   }
 
   // =========================================================================
-  // 6.5 OOXML スタイルビルダー & 令和8年時間割一覧書式シート生成
+  // 6.5 OOXML スタイルビルダー & 時間割一覧書式シート生成
   // =========================================================================
   function createStyleBuilder() {
     var fonts = [];
@@ -1940,6 +1933,18 @@
     var borderMap = { 'none': 0 };
     var cellXfs = [];
     var xfMap = {};
+    var dxfs = [];
+
+    function regDxf(opts) {
+      opts = opts || {};
+      var id = dxfs.length;
+      dxfs.push({
+        bold: !!opts.bold,
+        color: opts.color || null,
+        fill: opts.fill || null
+      });
+      return id;
+    }
 
     function regFont(name, size, bold, italic, colorRgb) {
       var nm = name || 'ＭＳ Ｐゴシック';
@@ -2083,16 +2088,34 @@
       }
       xXml += '</cellXfs>';
 
+      var dxfXml = '';
+      if (dxfs.length > 0) {
+        dxfXml = '<dxfs count="' + dxfs.length + '">';
+        for (var di = 0; di < dxfs.length; di++) {
+          var d = dxfs[di];
+          dxfXml += '<dxf>';
+          if (d.bold || d.color) {
+            dxfXml += '<font>' + (d.bold ? '<b/>' : '') + (d.color ? '<color rgb="' + d.color + '"/>' : '') + '</font>';
+          }
+          if (d.fill) {
+            dxfXml += '<fill><patternFill patternType="solid"><bgColor rgb="' + d.fill + '"/></patternFill></fill>';
+          }
+          dxfXml += '</dxf>';
+        }
+        dxfXml += '</dxfs>';
+      }
+
       return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
         fXml + flXml + bXml +
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-        xXml +
+        xXml + dxfXml +
         '</styleSheet>';
     }
 
     return {
       getStyle: getStyle,
+      regDxf: regDxf,
       toXml: toXml
     };
   }
@@ -2136,11 +2159,38 @@
     }
     sheetDataXml += '</sheetData>';
 
+    var autoFilterXml = opts.autoFilter ? ('<autoFilter ref="' + opts.autoFilter + '"/>') : '';
+
     var mergeXml = merges.length > 0
       ? ('<mergeCells count="' + merges.length + '">' +
         merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') +
         '</mergeCells>')
       : '';
+
+    var cfXml = '';
+    if (opts.conditionalFormattings && opts.conditionalFormattings.length > 0) {
+      for (var cfi = 0; cfi < opts.conditionalFormattings.length; cfi++) {
+        var cf = opts.conditionalFormattings[cfi];
+        cfXml += '<conditionalFormatting sqref="' + cf.sqref + '">';
+        for (var ri = 0; ri < cf.rules.length; ri++) {
+          var rl = cf.rules[ri];
+          cfXml += '<cfRule type="expression" dxfId="' + rl.dxfId + '" priority="' + rl.priority + '">' +
+            '<formula>' + escapeXml(rl.formula) + '</formula></cfRule>';
+        }
+        cfXml += '</conditionalFormatting>';
+      }
+    }
+
+    var dvXml = '';
+    if (opts.dataValidations && opts.dataValidations.length > 0) {
+      dvXml = '<dataValidations count="' + opts.dataValidations.length + '">';
+      for (var dvi = 0; dvi < opts.dataValidations.length; dvi++) {
+        var dv = opts.dataValidations[dvi];
+        dvXml += '<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="' + dv.sqref + '">' +
+          '<formula1>' + escapeXml(dv.formula1) + '</formula1></dataValidation>';
+      }
+      dvXml += '</dataValidations>';
+    }
 
     var marginsXml = '<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.25" footer="0.25"/>';
     var pageSetupXml = opts.fitToPage
@@ -2149,7 +2199,7 @@
 
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-      sheetPrXml + sheetViewsXml + colsXml + sheetDataXml + mergeXml + marginsXml + pageSetupXml +
+      sheetPrXml + sheetViewsXml + colsXml + sheetDataXml + autoFilterXml + mergeXml + cfXml + dvXml + marginsXml + pageSetupXml +
       '</worksheet>';
   }
 
@@ -2237,11 +2287,17 @@
     var sakuseiStyle = sb.getStyle({ fontSize: 16, fill: 'FFFDE9D9', hAlign: 'center', border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } });
     setCell(r1Hdr, 3, '作成', sakuseiStyle);
 
-    var titleStartColIdx = 1 + maxPeriodsPerDay[0];
-    var titleText = (plan.meta.year || '令和8年度') +
+    // E1 / F1: 教科ハイライト切替（ドロップダウン選択で該当教科のみを強調表示）
+    var filterLblStyle = sb.getStyle({ fontSize: 13, bold: true, color: 'FF1E3A8A', fill: 'FFDBEAFE', hAlign: 'right', shrinkToFit: true, border: { left: 'medium', right: 'thin', top: 'medium', bottom: 'medium' } });
+    var filterValStyle = sb.getStyle({ fontSize: 15, bold: true, color: 'FF0F172A', fill: 'FFFEF9C3', hAlign: 'center', shrinkToFit: true, border: { left: 'thin', right: 'medium', top: 'medium', bottom: 'medium' } });
+    setCell(r1Hdr, 4, '教科絞込:', filterLblStyle);
+    setCell(r1Hdr, 5, 'すべて表示', filterValStyle);
+
+    var titleStartColIdx = Math.max(6, 1 + maxPeriodsPerDay[0]);
+    var titleText = (plan.meta.year || '新年度') +
       (plan.meta.school ? (' ' + plan.meta.school) : '') +
-      '　時間割一覧　　　　○は道徳、総合・潤い、学活を入れる';
-    var titleStyle = sb.getStyle({ fontSize: 26, bold: true, hAlign: 'left', shrinkToFit: true });
+      '　時間割一覧（F1セルで教科を絞込表示できます）';
+    var titleStyle = sb.getStyle({ fontSize: 24, bold: true, hAlign: 'left', shrinkToFit: true });
     setCell(r1Hdr, titleStartColIdx, titleText, titleStyle);
     if (lastSlotColIdx > titleStartColIdx) {
       merges.push(indexToCol(titleStartColIdx) + '1:' + indexToCol(lastSlotColIdx) + '1');
@@ -2380,6 +2436,7 @@
     }
 
     // --- 1〜6年 学級ブロック ---
+    var lastClassRowNum = 3;
     for (var gr = 1; gr <= 6; gr++) {
       var nCls = plan.counts[gr] || 0;
       if (nCls <= 0) continue;
@@ -2387,6 +2444,7 @@
       for (var cl = 1; cl <= nCls; cl++) {
         var rA = pushRow(18.75);
         var rB = pushRow(18.75);
+        lastClassRowNum = rB.rNum;
         var topB = (cl === 1) ? 'thick' : 'medium';
         var botB = (cl === nCls) ? 'thick' : 'medium';
         var cid = gr + '-' + cl;
@@ -2428,13 +2486,15 @@
             subCountB[sB.subject] = (subCountB[sB.subject] || 0) + 1;
             totalB++;
           }
-          var fillSlotA = (sA && sA.subject === 'ethics') ? 'FFE5E7EB' : 'FFFFFFFF';
-          var fillSlotB = (sB && sB.subject === 'ethics') ? 'FFE5E7EB' : 'FFFFFFFF';
+          var hexA = (sA && sA.subject) ? getSubjectColorHex(plan, sA.subject) : '#FFFFFF';
+          var hexB = (sB && sB.subject) ? getSubjectColorHex(plan, sB.subject) : '#FFFFFF';
           writeTwoRowPairCell(rA, rB, sc.colIdx, vb, topB, botB, tA, tB, {
             mergedFontSize: 22,
             splitFontSize: 16,
-            fillA: fillSlotA,
-            fillB: fillSlotB
+            fillA: 'FF' + hexA.slice(1),
+            fillB: 'FF' + hexB.slice(1),
+            colorA: getContrastTextArgb(hexA),
+            colorB: getContrastTextArgb(hexB)
           });
         }
 
@@ -2469,11 +2529,11 @@
       }
     }
 
-    // --- たけのこ（特支） ---
+    // --- 特別支援学級 ---
     if (plan.hasSpecialNeeds) {
       var tokA = pushRow(20);
       var tokB = pushRow(20);
-      writeTwoRowPairCell(tokA, tokB, 0, { left: 'thick', right: 'double' }, 'thick', 'thick', 'たけのこ', 'たけのこ', {
+      writeTwoRowPairCell(tokA, tokB, 0, { left: 'thick', right: 'double' }, 'thick', 'thick', '特別支援', '特別支援', {
         mergedFontSize: 22,
         bold: true,
         fillA: 'FFF1F5F9'
@@ -2625,6 +2685,31 @@
     colWidths.push(3.5);
     for (var wsi = 0; wsi < summaryDefs.length; wsi++) colWidths.push(6.5);
 
+    // F1 教科ハイライト切替用（データ入力規則ドロップダウン + 条件付き書式）
+    var filterOptions = 'すべて表示,国語,算数,理科,社会,音楽,図工,家庭科,体育,GS,書写,道徳,学活,総合,生活,国・算,クラブ';
+    var dataValidations = [{ sqref: 'F1', formula1: '"' + filterOptions + '"' }];
+    var conditionalFormattings = [];
+    if (lastClassRowNum >= 4) {
+      var dxfDim = sb.regDxf({ color: 'FFCBD5E1', fill: 'FFF8FAFC' });
+      var dxfMatch = sb.regDxf({ bold: true, color: 'FF0F172A' });
+      var cfSqref = 'B4:' + indexToCol(lastSlotColIdx) + lastClassRowNum;
+      conditionalFormattings.push({
+        sqref: cfSqref,
+        rules: [
+          {
+            dxfId: dxfDim,
+            priority: 1,
+            formula: 'AND($F$1<>"すべて表示",$F$1<>"",B4<>"",ISERROR(SEARCH($F$1,B4)))'
+          },
+          {
+            dxfId: dxfMatch,
+            priority: 2,
+            formula: 'AND($F$1<>"すべて表示",$F$1<>"",ISNUMBER(SEARCH($F$1,B4)))'
+          }
+        ]
+      });
+    }
+
     var xml = buildStyledSheetXml({
       rows: rows,
       colWidths: colWidths,
@@ -2632,6 +2717,8 @@
       tabSelected: true,
       zoomScale: 65,
       freezePane: { xSplit: 1, ySplit: 3, topLeftCell: 'B4' },
+      conditionalFormattings: conditionalFormattings,
+      dataValidations: dataValidations,
       fitToPage: true,
       paperSize: 8
     });
@@ -2640,6 +2727,95 @@
       xml: xml,
       printArea: '$A$1:$' + indexToCol(sumEndIdx) + '$' + rows.length
     };
+  }
+
+  function buildFilterableListSheet(plan, sb) {
+    var flRows = [];
+    var hdrLabels = ['学年', '学級', '週', '曜日', '校時', '教科', '担当教員', '特別教室'];
+    var hdrMap = {};
+    for (var hi = 0; hi < hdrLabels.length; hi++) {
+      hdrMap[hi] = {
+        v: hdrLabels[hi],
+        s: sb.getStyle({
+          fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', hAlign: 'center',
+          border: { left: hi === 0 ? 'medium' : 'thin', right: hi === hdrLabels.length - 1 ? 'medium' : 'thin', top: 'medium', bottom: 'medium' }
+        })
+      };
+    }
+    flRows.push({ rNum: 1, ht: 24, cellMap: hdrMap });
+
+    function getTeacherNameForFilter(tid) {
+      if (!tid) return '';
+      if (plan.homeroomNames && plan.homeroomNames[tid]) return plan.homeroomNames[tid];
+      for (var si = 0; si < plan.specialists.length; si++) {
+        if (plan.specialists[si].id === tid) return plan.specialists[si].name;
+      }
+      return tid;
+    }
+
+    var baseBorder = { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' };
+    var centerStyle = sb.getStyle({ fontSize: 10, hAlign: 'center', border: baseBorder });
+    var leftStyle = sb.getStyle({ fontSize: 10, hAlign: 'left', border: baseBorder });
+
+    var rIdx = 2;
+    for (var g = 1; g <= 6; g++) {
+      var nCls = plan.counts[g] || 0;
+      for (var c = 1; c <= nCls; c++) {
+        var cid = g + '-' + c;
+        for (var d = 0; d < 5; d++) {
+          var pMax = (plan.periods[g] && plan.periods[g][d]) || 5;
+          for (var p = 1; p <= pMax; p++) {
+            var sA = plan.timetable[cid] && plan.timetable[cid].A && plan.timetable[cid].A[d] && plan.timetable[cid].A[d][p];
+            var sB = plan.timetable[cid] && plan.timetable[cid].B && plan.timetable[cid].B[d] && plan.timetable[cid].B[d][p];
+            var same = (!sA && !sB) || (sA && sB && sA.subject === sB.subject && sA.teacherId === sB.teacherId);
+            var entries = [];
+            if (same) {
+              if (sA) entries.push({ wk: 'A/B共通', sl: sA });
+            } else {
+              if (sA) entries.push({ wk: 'A週', sl: sA });
+              if (sB) entries.push({ wk: 'B週', sl: sB });
+            }
+            for (var ei = 0; ei < entries.length; ei++) {
+              var ent = entries[ei];
+              var sl = ent.sl;
+              var subHex = getSubjectColorHex(plan, sl.subject);
+              var subStyle = sb.getStyle({
+                fontSize: 10, bold: true,
+                fill: 'FF' + subHex.slice(1),
+                color: getContrastTextArgb(subHex),
+                hAlign: 'center',
+                border: baseBorder
+              });
+              var roomLabel = (sl.room && ROOMS[sl.room]) ? ROOMS[sl.room] : '';
+              flRows.push({
+                rNum: rIdx++,
+                ht: 19,
+                cellMap: {
+                  0: { v: g + '年', s: centerStyle },
+                  1: { v: g + '年' + c + '組', s: centerStyle },
+                  2: { v: ent.wk, s: centerStyle },
+                  3: { v: DAYS[d] + '曜', s: centerStyle },
+                  4: { v: p + '校時', s: centerStyle },
+                  5: { v: getSubjectDisplayName(sl.subject, g, 'A'), s: subStyle },
+                  6: { v: getTeacherNameForFilter(sl.teacherId), s: leftStyle },
+                  7: { v: roomLabel, s: centerStyle }
+                }
+              });
+            }
+          }
+        }
+      }
+    }
+
+    var lastRow = Math.max(1, flRows.length);
+    return buildStyledSheetXml({
+      rows: flRows,
+      colWidths: [9, 12, 11, 9, 9, 13, 18, 14],
+      merges: [],
+      freezePane: { xSplit: 0, ySplit: 1, topLeftCell: 'A2' },
+      autoFilter: 'A1:H' + lastRow,
+      paperSize: 9
+    });
   }
 
   function buildMultiSheetPackageWithStyles(sheets, styleXml, printAreaSheet1) {
@@ -2698,16 +2874,20 @@
     var plan = normalizePlan(rawPlan);
     var sb = createStyleBuilder();
     var sheetInfo = buildR8FormatTimetableSheet(plan, sb);
+    var filterSheetXml = buildFilterableListSheet(plan, sb);
     var blobBytes = buildMultiSheetPackageWithStyles(
-      [{ name: '時間割一覧', xml: sheetInfo.xml }],
+      [
+        { name: '時間割一覧', xml: sheetInfo.xml },
+        { name: '絞込・並替リスト', xml: filterSheetXml }
+      ],
       sb.toXml(),
       sheetInfo.printArea
     );
     return {
       blobBytes: blobBytes,
-      filename: (plan.meta.year || 'R8') + '_時間割一覧_原本書式.xlsx',
+      filename: (plan.meta.year || '時間割') + '_時間割一覧_原本書式.xlsx',
       usedFallback: false,
-      message: '令和8年時間割一覧書式（学年太線・組間中線・A/B点線・列A二重線・動的色分け）でExcelファイルを出力しました。'
+      message: '時間割一覧書式（教科カラー色分け・F1教科絞込・4階層罫線＋絞込並替リスト付）でExcelファイルを出力しました。'
     };
   }
 
@@ -3028,8 +3208,11 @@
     }
     var sheet4Xml = buildStyledSheetXml({ rows: s4Rows, colWidths: [30, 10, 14, 76], merges: [], paperSize: 9 });
 
+    var filterSheetXml2 = buildFilterableListSheet(plan, sb);
+
     var blobBytes = buildMultiSheetPackageWithStyles([
       { name: '時間割一覧', xml: r8Sheet.xml },
+      { name: '絞込・並替リスト', xml: filterSheetXml2 },
       { name: '教員別時間割', xml: sheet2Xml },
       { name: '特別教室・体育稼働表', xml: sheet3Xml },
       { name: 'チェック結果', xml: sheet4Xml }
@@ -3037,8 +3220,8 @@
 
     return {
       blobBytes: blobBytes,
-      filename: (plan.meta.year || 'R8') + '_時間割一覧_標準4シート.xlsx',
-      message: '全4シート構成（R8書式 時間割一覧＋教員別＋特別教室＋チェック結果）でExcelファイルを出力しました。'
+      filename: (plan.meta.year || '時間割') + '_時間割一覧_標準全シート.xlsx',
+      message: '全5シート構成（時間割一覧＋絞込・並替リスト＋教員別＋特別教室＋チェック結果）でExcelファイルを出力しました。'
     };
   }
 
@@ -3086,150 +3269,9 @@
     var spById = {};
     for (var s = 0; s < wl.specialists.length; s++) spById[wl.specialists[s].id] = wl.specialists[s];
 
-    var canUseOrig = ORIGINAL_TEMPLATES && ORIGINAL_TEMPLATES.workload &&
-      plan.counts[1] <= 4 && plan.counts[2] <= 5 && plan.counts[3] <= 5 &&
-      plan.counts[4] <= 6 && plan.counts[5] <= 5 && plan.counts[6] <= 5 &&
-      plan.specialists.length <= 9;
-
-    if (canUseOrig) {
-      var updates = {};
-      var totalClasses = 0;
-      for (var g0 = 1; g0 <= 6; g0++) totalClasses += plan.counts[g0];
-      if (plan.hasSpecialNeeds) totalClasses += 6;
-
-      updates['A1'] = (plan.meta.year || '令和8年度') + '　授業持ち時間（' + totalClasses + '学級）';
-      updates['O2'] = (plan.meta.updatedAt || formatDateJa()) + '　教務担当';
-
-      var rowBases = { 1: 4, 2: 8, 3: 13, 4: 18, 5: 24, 6: 29 };
-      var caps = { 1: 4, 2: 5, 3: 5, 4: 6, 5: 5, 6: 5 };
-      var subCols = [
-        ['jp', 'C'], ['writing', 'D'], ['social', 'E'], ['math', 'F'],
-        ['science', 'G'], ['life', 'H'], ['music', 'I'], ['art', 'J'],
-        ['home', 'K'], ['pe', 'L'], ['ethics', 'M'], ['activity', 'N'],
-        ['integrated', 'O'], ['gs', 'Q']
-      ];
-      var allCols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U'];
-
-      for (var gr = 1; gr <= 6; gr++) {
-        for (var cl = 1; cl <= caps[gr]; cl++) {
-          var r = rowBases[gr] + (cl - 1);
-          for (var ac = 0; ac < allCols.length; ac++) updates[allCols[ac] + r] = '';
-          if (cl > plan.counts[gr]) continue;
-
-          var cid = gr + '-' + cl;
-          updates['A' + r] = cl === 1 ? (toZenkakuNum(gr) + '年' + toZenkakuNum(cl) + '組') : (toZenkakuNum(cl) + '組');
-          updates['B' + r] = buildRoleSummaryForClass(plan, gr, cl);
-
-          var hrData = hrById[cid] || { bySubject: {}, total: 0 };
-          var cAssign = plan.assignments[cid] || {};
-          var cHours = plan.hours[cid] || {};
-          var rowSum = 0;
-
-          for (var sc = 0; sc < subCols.length; sc++) {
-            var sid = subCols[sc][0];
-            var col = subCols[sc][1];
-            var tid = cAssign[sid];
-            var specMatch = null;
-            for (var spI = 0; spI < plan.specialists.length; spI++) {
-              if (plan.specialists[spI].id === tid) {
-                specMatch = plan.specialists[spI];
-                break;
-              }
-            }
-            if (specMatch) {
-              updates[col + r] = specMatch.name;
-            } else if (gr <= 3) {
-              var hv = Number(cHours[sid] || 0);
-              if (hv > 0) {
-                updates[col + r] = hv;
-                rowSum += hv;
-              }
-            } else {
-              // 4〜6年: 自分が担当する授業合計
-              var myH = Number(hrData.bySubject[sid] || 0);
-              if (myH > 0) {
-                updates[col + r] = myH;
-                rowSum += myH;
-              }
-            }
-          }
-          if (gr === 2 && (cHours.jp_math || 0) > 0) {
-            updates['C' + r] = (Number(updates['C' + r] || 0)) + Number(cHours.jp_math);
-            rowSum += Number(cHours.jp_math);
-          }
-          updates['T' + r] = roundHalf(rowSum);
-          if ((cHours.club || 0) > 0 || gr >= 3) updates['U' + r] = '○';
-        }
-      }
-
-      // 特支行 R34..39
-      for (var tr = 0; tr < 6; tr++) {
-        var rTok = 34 + tr;
-        for (var ac2 = 0; ac2 < allCols.length; ac2++) updates[allCols[ac2] + rTok] = '';
-        if (plan.hasSpecialNeeds) {
-          updates['A' + rTok] = tr === 0 ? 'たけのこ１組' : (toZenkakuNum(tr + 1) + '組');
-          if (tr === 0 || tr === 5) updates['U' + rTok] = '○';
-        }
-      }
-
-      // 専科行 R40..48
-      for (var spIdx = 0; spIdx < 9; spIdx++) {
-        var rSp = 40 + spIdx;
-        for (var ac3 = 0; ac3 < allCols.length; ac3++) updates[allCols[ac3] + rSp] = '';
-        var spObj = plan.specialists[spIdx];
-        if (!spObj) continue;
-        var spW = spById[spObj.id] || { bySubject: {}, total: 0 };
-        updates['A' + rSp] = spObj.name;
-        updates['B' + rSp] = spObj.roleLabel || '';
-        var spSum = 0;
-        for (var sc2 = 0; sc2 < subCols.length; sc2++) {
-          var sid2 = subCols[sc2][0];
-          var col2 = subCols[sc2][1];
-          var sv = Number(spW.bySubject[sid2] || 0);
-          if (sv > 0) {
-            updates[col2 + rSp] = sv;
-            spSum += sv;
-          }
-        }
-        if ((spW.bySubject.tokushi_music || 0) > 0) {
-          updates['S' + rSp] = spW.bySubject.tokushi_music;
-          spSum += spW.bySubject.tokushi_music;
-        }
-        updates['T' + rSp] = roundHalf(spSum);
-      }
-
-      // 備考行 R50..56
-      for (var br = 50; br <= 56; br++) {
-        updates['A' + br] = '';
-        updates['C' + br] = '';
-        updates['T' + br] = '';
-        var noteSpec = plan.specialists[br - 50];
-        if (noteSpec && (noteSpec.notes || noteSpec.roleLabel)) {
-          updates['A' + br] = noteSpec.name;
-          updates['C' + br] = noteSpec.roleLabel + (noteSpec.notes ? ('　' + noteSpec.notes) : '');
-          var noteW = spById[noteSpec.id];
-          updates['T' + br] = (noteW ? noteW.total : 0) + '時間';
-        }
-      }
-
-      var finalSheetXml = applyCellUpdatesToSheetXml(ORIGINAL_TEMPLATES.workload.sheet, updates, null);
-      var blobBytes = buildPackageFromTemplate(
-        ORIGINAL_TEMPLATES.workload,
-        finalSheetXml,
-        '持ち授業数',
-        '$A$1:$U$57'
-      );
-      return {
-        blobBytes: blobBytes,
-        filename: (plan.meta.year || 'R8') + '_持ち授業数.xlsx',
-        usedFallback: false,
-        message: '学校原本書式で持ち授業数Excelを出力しました。'
-      };
-    }
-
-    // 標準書式フォールバック（任意学級数・任意専科数）
+    // 汎用標準書式（任意学級数・任意専科数に対応）
     var rows = [];
-    rows.push({ ht: 24, cells: [{ v: (plan.meta.year || '令和8年度') + ' 授業持ち時間一覧', s: 1 }] });
+    rows.push({ ht: 24, cells: [{ v: (plan.meta.year || '新年度') + ' 授業持ち時間一覧', s: 1 }] });
     var hdr = ['学級・教員', '教科担任メモ'];
     var subOrder = ['jp', 'writing', 'social', 'math', 'science', 'life', 'music', 'art', 'home', 'pe', 'ethics', 'activity', 'integrated', 'gs', 'jp_math', 'club'];
     for (var so = 0; so < subOrder.length; so++) hdr.push(SUBJECT_MAP[subOrder[so]].shortName);
@@ -3280,9 +3322,9 @@
     ]);
     return {
       blobBytes: fbBytes,
-      filename: (plan.meta.year || 'R8') + '_持ち授業数_標準.xlsx',
-      usedFallback: true,
-      message: '学級数または専科数が原本テンプレート容量を超えているため、標準形式で持ち授業数Excelを出力しました。'
+      filename: (plan.meta.year || '時間割') + '_持ち授業数.xlsx',
+      usedFallback: false,
+      message: '持ち授業数Excelを出力しました。'
     };
   }
 
@@ -3290,9 +3332,12 @@
     SUBJECTS: SUBJECTS,
     DAYS: DAYS,
     ROOMS: ROOMS,
+    DEFAULT_SUBJECT_COLORS: DEFAULT_SUBJECT_COLORS,
+    getSubjectColorHex: getSubjectColorHex,
+    getContrastTextHex: getContrastTextHex,
     parseXlsxBuffer: parseXlsxBuffer,
     importWorkloadXlsx: importWorkloadXlsx,
-    createR8PresetPlan: createR8PresetPlan,
+    createSamplePresetPlan: createSamplePresetPlan,
     createBlankPlan: createBlankPlan,
     normalizePlan: normalizePlan,
     calcTeacherWorkloads: calcTeacherWorkloads,

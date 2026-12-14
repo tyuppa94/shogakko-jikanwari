@@ -2375,3 +2375,74 @@ button, input, select, textarea {
     overflow: visible !important;
   }
 }
+
+/* ---------- 教科カラー設定モーダル & 画面教科絞込 ---------- */
+.color-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.color-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.color-picker-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 74px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.color-picker-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-picker-input {
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-picker-hex {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #475569;
+  width: 58px;
+}
+
+.r8-overview-table td.r8-filter-dim {
+  background-color: #f8fafc !important;
+  color: #cbd5e1 !important;
+  opacity: 0.45;
+}
+
+.r8-overview-table td.r8-filter-dim .r8-cell-sub,
+.r8-overview-table td.r8-filter-dim .r8-cell-meta,
+.r8-overview-table td.r8-filter-dim .r8-wk-tag {
+  color: #cbd5e1 !important;
+}
+
+.r8-overview-table td.r8-filter-match {
+  box-shadow: inset 0 0 0 2px #1d4ed8 !important;
+  font-weight: 800;
+}
+
