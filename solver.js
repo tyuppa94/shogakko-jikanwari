@@ -1126,7 +1126,7 @@
     var plan = ctx.plan;
     var undoAll = [];
 
-    // 4-1. 特支（たけのこ）の音楽 2コマ配置
+    // 4-1. 特別支援学級の音楽 2コマ配置
     if (plan.hasSpecialNeeds) {
       var tokSpec = null;
       for (var s = 0; s < plan.specialists.length; s++) {

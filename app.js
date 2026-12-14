@@ -6,8 +6,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY_PLAN = 'timetable_app_v2_plan';
-  const STORAGE_KEY_UI = 'timetable_app_v2_ui';
+  const STORAGE_KEY_PLAN = 'timetable_app_v3_plan';
+  const STORAGE_KEY_UI = 'timetable_app_v3_ui';
   const MAX_UNDO = 30;
 
   const FALLBACK_SUBJECTS = [
@@ -79,6 +79,7 @@
     s3Week: 'both',
     s3ViewMode: 'matrix',
     s3IncludeTeachers: true,
+    s3SubjectFilter: '',
     s3TeacherFilter: 'main',
     s3TeacherWeek: 'both',
     s3RoomWeek: 'A',
@@ -1716,13 +1717,15 @@
       const metaSub = isNonHr ? tLabel : (rLabel || '');
       const lockedCls = sl.locked ? ' is-locked' : '';
       const hlCls = (hlStage && Number(sl.stage) === hlStage) ? ' is-stage-highlight' : '';
+      const sf = opts && opts.subjectFilter ? String(opts.subjectFilter) : '';
+      const filterCls = sf ? (sl.subject === sf ? ' r8-filter-match' : ' r8-filter-dim') : '';
       const wkDesc = wkAttr === 'AB' ? 'A・B共通' : `${w}週`;
       const baseTip = `${c.grade}年${c.cls}組 ${days[d]}${p}(${wkDesc}): ${sub.name} / ${tLabel}${rLabel ? ' / ' + rLabel : ''}`;
       const pinBtnHtml = isSwapMode
         ? `<button type="button" class="r8-cell-pin-btn" data-pin-action="1" title="${sl.locked ? 'ピン留め中（解除）' : 'ピン留めする'}">${sl.locked ? '📌' : '📍'}</button>`
         : (sl.locked ? `<span class="r8-pin-ind" title="ピン留め固定中">📌</span>` : '');
 
-      return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell subj-${esc(sl.subject)}${lockedCls}${hlCls}${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(swapTip || baseTip)}">
+      return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell subj-${esc(sl.subject)}${lockedCls}${hlCls}${filterCls}${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(swapTip || baseTip)}">
         <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(sub.shortName)}</div>
         ${metaSub ? `<div class="r8-meta-line">${esc(metaSub)}</div>` : ''}
         ${pinBtnHtml}
@@ -2374,7 +2377,8 @@
     } else {
       container.innerHTML = renderOverviewMatrixHtml(state.plan, classes, state.s3Week, catalog, {
         mode: 'swap',
-        includeTeachers: Boolean(state.s3IncludeTeachers)
+        includeTeachers: Boolean(state.s3IncludeTeachers),
+        subjectFilter: state.s3SubjectFilter || ''
       });
     }
 
@@ -2974,8 +2978,81 @@
     }
   }
 
+  // ---------- 教科カラー動的反映 & 色設定モーダル ----------
+  function getContrastText(hex) {
+    const io = IO();
+    if (io && typeof io.getContrastTextHex === 'function') {
+      return io.getContrastTextHex(hex);
+    }
+    const clean = String(hex || '#FFFFFF').replace('#', '');
+    if (clean.length !== 6) return '#0F172A';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 138 ? '#FFFFFF' : '#0F172A';
+  }
+
+  function applySubjectColorsCss() {
+    const io = IO();
+    const defs = (io && io.DEFAULT_SUBJECT_COLORS) || {};
+    const custom = (state.plan && state.plan.subjectColors) || {};
+    const keys = Object.keys(Object.assign({}, defs, custom));
+    if (!keys.length) return;
+    let css = '';
+    for (const k of keys) {
+      const bg = custom[k] || defs[k] || '#FFFFFF';
+      const fg = getContrastText(bg);
+      css += `.subj-${k} { background-color: ${bg} !important; color: ${fg} !important; }\n`;
+      css += `.r8-cell.subj-${k} .r8-subj-line, .r8-cell.subj-${k} .r8-meta-line { color: ${fg} !important; }\n`;
+    }
+    let styleEl = document.getElementById('dynamic-subject-colors');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'dynamic-subject-colors';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = css;
+  }
+
+  function openColorModal() {
+    const grid = document.getElementById('color-picker-grid');
+    if (!grid) return;
+    const io = IO();
+    const defs = (io && io.DEFAULT_SUBJECT_COLORS) || {};
+    const cur = (state.plan && state.plan.subjectColors) || {};
+    const subs = getSubjects();
+    grid.innerHTML = subs.map(s => {
+      const val = (cur[s.id] || defs[s.id] || '#FFFFFF').toUpperCase();
+      const fg = getContrastText(val);
+      return `<div class="color-picker-item">
+        <span class="color-picker-swatch" data-swatch-sub="${esc(s.id)}" style="background:${esc(val)};color:${esc(fg)};">${esc(s.name)}</span>
+        <div class="color-picker-controls">
+          <input type="color" class="color-picker-input" data-color-sub="${esc(s.id)}" value="${esc(val)}" aria-label="${esc(s.name)}の色">
+          <span class="color-picker-hex" data-hex-sub="${esc(s.id)}">${esc(val)}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    grid.querySelectorAll('input[data-color-sub]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const subId = inp.dataset.colorSub;
+        const hex = inp.value.toUpperCase();
+        const sw = grid.querySelector(`[data-swatch-sub="${subId}"]`);
+        const hx = grid.querySelector(`[data-hex-sub="${subId}"]`);
+        if (sw) {
+          sw.style.background = hex;
+          sw.style.color = getContrastText(hex);
+        }
+        if (hx) hx.textContent = hex;
+      });
+    });
+
+    openModal('modal-colors');
+  }
+
   // ---------- 全体再描画 ----------
   function renderAll() {
+    applySubjectColorsCss();
     renderHeader();
     if (state.currentStep === 1) renderStep1();
     if (state.currentStep === 2) renderStep2();
@@ -3053,29 +3130,82 @@
       e.target.value = '';
     });
 
-    // R8データ読み込み
-    document.getElementById('btn-load-r8').addEventListener('click', async () => {
+    // 参考例データ読み込み
+    document.getElementById('btn-load-sample').addEventListener('click', async () => {
       const io = IO();
-      if (!io || typeof io.createR8PresetPlan !== 'function') {
-        showToast('R8プリセット生成機能が利用できません', 'err');
+      if (!io || typeof io.createSamplePresetPlan !== 'function') {
+        showToast('参考例データの生成機能が利用できません', 'err');
         return;
       }
       const hasTimetable = (state.plan && state.plan.completedStages && state.plan.completedStages.length > 0);
       if (hasTimetable) {
-        const ok = await askConfirm('R8実データの読み込み', '現在の作業内容をR8実データ（持ち授業数・専科条件）で初期化しますか？', '読み込む');
+        const ok = await askConfirm('参考例データの読み込み', '現在の作業内容を参考例データ（サンプル小学校・全18学級）で初期化しますか？', '読み込む');
         if (!ok) return;
       }
       pushUndoSnapshot();
-      state.plan = safeNormalize(io.createR8PresetPlan());
+      state.plan = safeNormalize(io.createSamplePresetPlan());
       state.noticesDismissed = false;
       state.lastSolveResult = null;
       state.selectedSwap = null;
       state.swapMap = null;
+      state.s3SubjectFilter = '';
       state.s1Tab = 'workloads';
       saveToStorage();
       renderAll();
-      showToast('R8実データを読み込みました！', 'ok');
+      showToast('参考例データ（サンプル小学校・18学級）を読み込みました！', 'ok');
     });
+
+    // 教科の色設定モーダル
+    const openColorsHandler = () => openColorModal();
+    const btnColorsS1 = document.getElementById('btn-open-colors-s1');
+    const btnColorsS3 = document.getElementById('btn-open-colors-s3');
+    if (btnColorsS1) btnColorsS1.addEventListener('click', openColorsHandler);
+    if (btnColorsS3) btnColorsS3.addEventListener('click', openColorsHandler);
+
+    const btnResetColors = document.getElementById('btn-reset-colors');
+    if (btnResetColors) {
+      btnResetColors.addEventListener('click', () => {
+        const io = IO();
+        const defs = (io && io.DEFAULT_SUBJECT_COLORS) || {};
+        document.querySelectorAll('#color-picker-grid input[data-color-sub]').forEach(inp => {
+          const subId = inp.dataset.colorSub;
+          const hex = (defs[subId] || '#FFFFFF').toUpperCase();
+          inp.value = hex;
+          const sw = document.querySelector(`#color-picker-grid [data-swatch-sub="${subId}"]`);
+          const hx = document.querySelector(`#color-picker-grid [data-hex-sub="${subId}"]`);
+          if (sw) {
+            sw.style.background = hex;
+            sw.style.color = getContrastText(hex);
+          }
+          if (hx) hx.textContent = hex;
+        });
+        showToast('初期色（参考書式ベース）に戻しました。「保存して反映」で確定します。', 'info');
+      });
+    }
+
+    const btnSaveColors = document.getElementById('btn-save-colors');
+    if (btnSaveColors) {
+      btnSaveColors.addEventListener('click', () => {
+        if (!state.plan) return;
+        state.plan.subjectColors = state.plan.subjectColors || {};
+        document.querySelectorAll('#color-picker-grid input[data-color-sub]').forEach(inp => {
+          state.plan.subjectColors[inp.dataset.colorSub] = inp.value.toUpperCase();
+        });
+        applySubjectColorsCss();
+        saveToStorage();
+        closeModal('modal-colors');
+        renderAll();
+        showToast('教科の色を保存しました（画面・Excel出力の両方に反映されます）', 'ok');
+      });
+    }
+
+    const s3SubjFilter = document.getElementById('s3-subject-filter');
+    if (s3SubjFilter) {
+      s3SubjFilter.addEventListener('change', () => {
+        state.s3SubjectFilter = s3SubjFilter.value || '';
+        renderStep3Classes();
+      });
+    }
 
     // 新規作成モーダル
     document.getElementById('btn-open-new-plan').addEventListener('click', () => openModal('modal-new-plan'));
@@ -3090,7 +3220,7 @@
         counts[Number(inp.dataset.newGrade)] = Math.max(1, Math.min(10, parseInt(inp.value, 10) || 1));
       });
       const opts = {
-        year: document.getElementById('new-year').value.trim() || '令和8年度',
+        year: document.getElementById('new-year').value.trim() || '新年度',
         school: document.getElementById('new-school').value.trim() || '〇〇小学校',
         title: document.getElementById('new-title').value.trim() || '新規時間割案',
         counts,
@@ -3364,21 +3494,21 @@
 
     if (!state.plan) {
       const io = IO();
-      if (io && typeof io.createR8PresetPlan === 'function') {
-        state.plan = safeNormalize(io.createR8PresetPlan());
+      if (io && typeof io.createSamplePresetPlan === 'function') {
+        state.plan = safeNormalize(io.createSamplePresetPlan());
       } else if (io && typeof io.createBlankPlan === 'function') {
         state.plan = safeNormalize(io.createBlankPlan({
-          year: '令和8年度',
-          school: '〇〇小学校',
+          year: '新年度',
+          school: 'サンプル小学校',
           title: '年度当初 時間割案',
-          counts: { 1: 4, 2: 4, 3: 5, 4: 5, 5: 5, 6: 5 },
-          hasSpecialNeeds: true
+          counts: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3 },
+          hasSpecialNeeds: false
         }));
       } else {
         state.plan = {
-          meta: { year: '令和8年度', school: '〇〇小学校', title: '時間割案' },
-          counts: { 1: 4, 2: 4, 3: 5, 4: 5, 5: 5, 6: 5 },
-          hasSpecialNeeds: true,
+          meta: { year: '新年度', school: 'サンプル小学校', title: '時間割案' },
+          counts: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3 },
+          hasSpecialNeeds: false,
           specialists: [],
           homeroomNames: {},
           homeroomUnavailable: {},
