@@ -186,12 +186,12 @@
   function getGradeCounts(plan) {
     const c = (plan && plan.counts) || {};
     return {
-      1: Math.max(1, Number(c[1]) || 1),
-      2: Math.max(1, Number(c[2]) || 1),
-      3: Math.max(1, Number(c[3]) || 1),
-      4: Math.max(1, Number(c[4]) || 1),
-      5: Math.max(1, Number(c[5]) || 1),
-      6: Math.max(1, Number(c[6]) || 1)
+      1: Math.max(0, Number(c[1]) || 0),
+      2: Math.max(0, Number(c[2]) || 0),
+      3: Math.max(0, Number(c[3]) || 0),
+      4: Math.max(0, Number(c[4]) || 0),
+      5: Math.max(0, Number(c[5]) || 0),
+      6: Math.max(0, Number(c[6]) || 0)
     };
   }
 
@@ -269,8 +269,8 @@
       }
     }
     return {
-      summary: { errors: 0, warnings: 0, passed: 0 },
-      categories: []
+      summary: { errors: 1, warnings: 0, passed: 0 },
+      categories: [{id:'audit_failed',title:'自動チェック',status:'error',countText:'未確認',items:['チェックを実行できませんでした。作業データを保存し、再読込してください。']}]
     };
   }
 
@@ -405,6 +405,7 @@
   function showToast(message, type) {
     const container = document.getElementById('toast-container');
     if (!container) return;
+    if(type==='ok') container.querySelectorAll('.toast.ok').forEach(el=>el.remove());
     const toast = document.createElement('div');
     toast.className = `toast ${type || ''}`;
     toast.innerHTML = `<span>${esc(message)}</span><button type="button" class="btn btn-ghost btn-xs" style="color:#fff;padding:0 4px;">✕</button>`;
@@ -543,7 +544,7 @@
     const counts = getGradeCounts(state.plan);
     const totalClasses = Object.values(counts).reduce((a, b) => a + b, 0);
     const completed = Array.isArray(state.plan.completedStages) ? state.plan.completedStages.length : 0;
-    infoEl.textContent = `${meta.year || '年度未設定'} / ${meta.school || '学校名未設定'} / ${meta.title || '時間割案'}（全${totalClasses}学級・編成 ${completed}/7段階）`;
+    infoEl.textContent = `${meta.year || '年度未設定'} / ${meta.school || '学校名未設定'} / ${meta.title || '時間割案'}（全${totalClasses+(state.plan.hasSpecialNeeds?state.plan.specialNeedsCount:0)}学級・専科等${state.plan.specialists.length}名・編成 ${completed}/7段階）`;
 
     document.querySelectorAll('.step-tab').forEach(btn => {
       const s = Number(btn.dataset.step);
@@ -569,7 +570,47 @@
   }
 
   // ---------- ステップ① レンダリング ----------
+  function colorAttr(fill) {
+    return 'style="background-color:'+fill+' !important;color:'+IO().getContrastTextHex(fill)+' !important"';
+  }
+  function renderPalette(step){
+    const plan=state.plan,io=IO(),byTeacher=plan.colorMode!=='subject';
+    const wrap=document.querySelector('#step-'+step+' .palette');
+    const chip=(bg,text,desc='')=>'<span class="color-key" title="'+esc(desc)+'"><i style="background:'+bg+'"></i>'+esc(text)+'</span>';
+    const chips=byTeacher?
+      Array.from({length:Math.max(plan.counts[4],plan.counts[5],plan.counts[6])},(_,i)=>chip(io.homeroomColor(i+1),(i+1)+'組担任')).join('')+
+      chip('#BA7034','体育（1〜4年）')+chip('#BFBFBF','GS（1〜4年）')+
+      plan.specialists.map(t=>chip(io.specialistColor(plan,t.id,true),t.name,t.roleLabel)).join(''):
+      io.SUBJECTS.map(s=>chip(io.getSubjectColorHex(plan,s.id),s.shortName)).join('');
+    wrap.innerHTML='<label>一覧とExcelの配色 <select><option value="teacher">担当教員別（学校原本）</option><option value="subject">教科別</option></select></label><div class="color-keys">'+chips+'</div>';
+    const select=wrap.querySelector('select');
+    select.value=plan.colorMode;
+    select.onchange=()=>{plan.colorMode=select.value;saveToStorage();renderAll();};
+  }
+  function renderShortcuts(){
+    const specs=state.plan.specialists;
+    for(const id of ['quick-short','shortcuts']){
+      const wrap=document.getElementById(id);
+      const targets=specs.filter(s=>s.shortTime || s.shortTimeOption || /図工/.test(s.roleLabel)&& /書写/.test(s.roleLabel));
+      wrap.innerHTML=targets.length?'<div class="quick-box">時短勤務 '+targets.map(t=>'<button type="button" class="btn btn-xs btn-outline" aria-pressed="'+t.shortTime+'">'+esc(t.name)+'　'+(t.shortTime?'オン':'オフ')+'</button>').join('')+'</div>':'';
+      wrap.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{
+        state.selectedUnavailId=targets[i].id;
+        state.unavailMode='specialists';
+        renderStep1Rules();
+        document.getElementById('btn-toggle-shorttime').click();
+      });
+    }
+  }
+
+  function centerActiveTab(id){
+    const bar=document.getElementById(id),active=bar.querySelector('.active');
+    if(active && bar.scrollWidth>bar.clientWidth)bar.scrollLeft+=active.getBoundingClientRect().left-bar.getBoundingClientRect().left+(active.clientWidth-bar.clientWidth)/2;
+  }
   function renderStep1() {
+    requestAnimationFrame(()=>centerActiveTab('step1-tabs'));
+    const next=document.getElementById('btn-goto-step2');
+    next.textContent=({basic:'次へ　B 教科担任と持ち時数 →',workloads:'次へ　C 勤務不可と教室 →',rules:'ステップ② 自動編成へ →'})[state.s1Tab];
+    renderShortcuts();
     renderImportNotices();
     updateStep1Badges();
 
@@ -580,6 +621,7 @@
       p.classList.toggle('active', p.id === `s1-panel-${state.s1Tab}`);
     });
 
+    document.getElementById('step-1').dataset.tab=state.s1Tab;
     if (state.s1Tab === 'basic') renderStep1Basic();
     if (state.s1Tab === 'workloads') renderStep1Workloads();
     if (state.s1Tab === 'rules') renderStep1Rules();
@@ -598,7 +640,8 @@
     }
     banner.classList.remove('hidden');
     countEl.textContent = `${notices.length}件`;
-    list.innerHTML = notices.map(n => `<li>${esc(n)}</li>`).join('');
+    list.innerHTML = notices.map(n => n.startsWith('週時数の換算｜') ?
+      `<li><details><summary>週時数の換算を確認する</summary>${esc(n.slice(7))}</details></li>`:`<li>${esc(n)}</li>`).join('');
   }
 
   function updateStep1Badges() {
@@ -606,7 +649,7 @@
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const bBasic = document.getElementById('badge-s1-basic');
     if (bBasic) {
-      bBasic.textContent = `${total}学級`;
+      bBasic.textContent = `${total+(state.plan.hasSpecialNeeds?state.plan.specialNeedsCount:0)}学級`;
       bBasic.className = 'subtab-badge';
     }
 
@@ -644,18 +687,22 @@
     document.getElementById('has-special-needs').checked = Boolean(plan.hasSpecialNeeds);
 
     const counts = getGradeCounts(plan);
+    const specCount=document.getElementById('special-count');
+    specCount.value=plan.specialNeedsCount;
+    specCount.disabled=!plan.hasSpecialNeeds;
+    specCount.onchange=()=>{plan.specialNeedsCount=Math.max(1,Math.min(99,parseInt(specCount.value,10)||1));specCount.value=plan.specialNeedsCount;renderHeader();updateStep1Badges();saveToStorage();};
     const countsGrid = document.getElementById('grade-counts-grid');
     countsGrid.innerHTML = [1, 2, 3, 4, 5, 6].map(g => `
       <label class="count-box">
         <span>${g}年</span>
-        <input type="number" min="1" max="10" value="${counts[g]}" data-count-grade="${g}" class="num">
+        <input type="number" min="0" max="12" value="${counts[g]}" data-count-grade="${g}" class="num">
       </label>
     `).join('');
 
     countsGrid.querySelectorAll('input[data-count-grade]').forEach(inp => {
       inp.addEventListener('change', () => {
         const g = Number(inp.dataset.countGrade);
-        const val = Math.max(1, Math.min(10, parseInt(inp.value, 10) || 1));
+        const val = Math.max(0, Math.min(12, parseInt(inp.value, 10) || 0));
         inp.value = val;
         state.plan.counts[g] = val;
         state.plan = safeNormalize(state.plan);
@@ -1168,14 +1215,14 @@
         saveToStorage();
       });
       document.getElementById('btn-toggle-shorttime').addEventListener('click', () => {
+        sp.shortTimeOption=true;
         sp.shortTime = !sp.shortTime;
+        renderShortcuts();
         if (sp.shortTime) {
           for (let d = 0; d < 5; d++) {
             for (const p of [1, 5, 6]) {
               if (findUnavailIndex(sp.unavailable, d, p) === -1) {
                 sp.unavailable.push({ day: d, period: p });
-              }
-              if (!getUnavailLabel(sp.unavailableLabel, d, p)) {
                 setUnavailLabel(sp.unavailableLabel, d, p, '時短');
               }
             }
@@ -1185,7 +1232,7 @@
           sp.unavailable = sp.unavailable.filter(u => {
             if (![1, 5, 6].includes(Number(u.period))) return true;
             const lbl = getUnavailLabel(sp.unavailableLabel, u.day, u.period);
-            if (!lbl || lbl === '時短') {
+            if (lbl === '時短') {
               setUnavailLabel(sp.unavailableLabel, u.day, u.period, '');
               return false;
             }
@@ -1279,7 +1326,7 @@
     const artMode = rules.artRoomMode || 'shared';
 
     const switches = [
-      { key: 'scienceNoOverlap56', title: '5・6年 理科の非重複', desc: '5・6年生の理科が理科室や理科専科で重ならないようにします。' },
+      { key: 'scienceNoOverlap56', title: '5・6年 理科の重なりを最小化', desc: '必要な時数が時間帯の数を超える場合、異なる教員の理科が重なります。③で別教室が必要なコマを確認します。' },
       { key: 'musicTwoRooms', title: '音楽室2室制（音楽室①・②）', desc: '音楽室①と音楽室②の2室を使って並列実施できるようにします。' },
       { key: 'homeNoOverlap56', title: '5・6年 家庭科の非重複', desc: '家庭科室の調理実習等が5・6年生間で重ならないようにします。' },
       { key: 'jpWritingDailyMax1', title: '国語＋書写は1日1時間まで', desc: '国語と書写が同じ日に重複して並ばないようにします。' },
@@ -1360,7 +1407,10 @@
 
   // ---------- ステップ② レンダリング & ソルバー ----------
   function renderStep2() {
+    renderPalette(2);
     const plan = state.plan;
+    const guide=document.querySelector('#step-2 .flow-note strong');
+    guide.textContent=plan.completedStages.length===7?'いまやること　配置を確認し、ステップ③へ':plan.completedStages.length?'いまやること　配置を確認し、次の段階を作成':'いまやること　段階1の理科を作成';
     const completed = Array.isArray(plan.completedStages) ? plan.completedStages : [];
     const stages = getStageInfos();
     const nextStageObj = stages.find(st => !completed.includes(st.stage)) || null;
@@ -1516,8 +1566,8 @@
     } else if (errCount === 0) {
       banner.innerHTML = `<div class="summary-banner warn">
         <div>
-          <strong>✅ ハード制約をすべて満たして完成しました（確認事項 ${warnCount}件）</strong>
-          <div class="text-sm">重大な衝突はありませんが、確認事項があります。ステップ③の「自動チェック結果」で確認できます。</div>
+          <strong>配置が終わりました（確認事項 ${warnCount}件）</strong>
+          <div class="text-sm">${esc(audit.categories.filter(c=>c.status==='warn').flatMap(c=>c.items)[0]||'ステップ③で確認してください。')}</div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-s2-goto-audit">チェック結果を見る</button>
       </div>`;
@@ -1579,6 +1629,8 @@
     if (pinBadge) pinBadge.textContent = `📌 固定中: ${countPinnedSlots(state.plan)}コマ`;
 
     const container = document.getElementById('s2-preview-grid');
+    const oldWrap=container.querySelector('.r8-overview-wrap');
+    const scroll=[oldWrap?.scrollLeft||0,oldWrap?.scrollTop||0];
     const classes = getClassKeys(state.plan, state.s2Grade);
     const catalog = getTeacherCatalog(state.plan);
     const hlStage = state.s2ShowHighlight ? state.s2HighlightStage : null;
@@ -1595,6 +1647,7 @@
       });
     }
 
+    if(oldWrap)container.querySelector('.r8-overview-wrap')?.scrollTo(...scroll);
     container.querySelectorAll('.tt-slot[data-week], .r8-cell[data-r8-cell][data-week]').forEach(el => {
       el.addEventListener('click', () => {
         const key = el.dataset.ckey;
@@ -1676,7 +1729,7 @@
         return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-inactive${extraCls}${dayEndCls}" title="授業なし">—</td>`;
       }
       const sl = getSlot(plan, c.key, w, d, p);
-      const wkAttr = rowspan > 1 ? 'AB' : w;
+      const wkAttr = rowspan > 1 || extraCls.includes('one-week-row') ? 'AB' : w;
       let swapCls = '';
       let swapData = '';
       let swapTip = '';
@@ -1725,8 +1778,8 @@
         ? `<button type="button" class="r8-cell-pin-btn" data-pin-action="1" title="${sl.locked ? 'ピン留め中（解除）' : 'ピン留めする'}">${sl.locked ? '📌' : '📍'}</button>`
         : (sl.locked ? `<span class="r8-pin-ind" title="ピン留め固定中">📌</span>` : '');
 
-      return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell subj-${esc(sl.subject)}${lockedCls}${hlCls}${filterCls}${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(swapTip || baseTip)}">
-        <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(sub.shortName)}</div>
+      return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} ${colorAttr(IO().lessonColor(plan,c.grade,c.cls,sl))} class="r8-cell subj-${esc(sl.subject)}${lockedCls}${hlCls}${filterCls}${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(swapTip || baseTip)}">
+        <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(IO().getSubjectDisplayName(sl.subject,c.grade,w))}</div>
         ${metaSub ? `<div class="r8-meta-line">${esc(metaSub)}</div>` : ''}
         ${pinBtnHtml}
       </td>`;
@@ -1741,22 +1794,25 @@
       const genericHr = `${c.grade}年${c.cls}組担任`;
       const hrSub = hrRaw && hrRaw !== genericHr ? hrRaw : '';
       const isClassSwapping = isSwapMode && state.selectedSwap && state.selectedSwap.grade === c.grade && state.selectedSwap.cls === c.cls;
-      const rowLabelHtml = `<div class="r8-label-main">${c.grade}年${c.cls}組</div>${hrSub ? `<div class="r8-label-sub">${esc(hrSub)}</div>` : ''}`;
+      const labelFill=colorAttr(c.grade>=4?IO().homeroomColor(c.cls):'#FFFFFF');
+      const rowLabelHtml = `<div class="r8-label-main">${c.grade}年${c.cls}組${esc(IO().buildClassHomeroomBadge(plan,c.grade,c.cls))}</div>${hrSub ? `<div class="r8-label-sub">${esc(hrSub)}</div>` : ''}`;
 
-      if (weekMode !== 'both') {
+      const single=c.grade<=2 && weekMode==='both' && !isClassSwapping &&
+        maxP.every((m,d)=>Array.from({length:m},(_,i)=>i+1).every(p=>slotEquals(getSlot(plan,c.key,'A',d,p),getSlot(plan,c.key,'B',d,p))));
+      if (weekMode !== 'both' || single) {
         tbody += `<tr class="r8-class-end${isGradeEnd ? ' r8-grade-end' : ''}">
-          <th class="r8-col-label">${rowLabelHtml}</th>
+          <th class="r8-col-label" ${labelFill}>${rowLabelHtml}</th>
           ${[0, 1, 2, 3, 4].map(d => {
             let cells = '';
             for (let p = 1; p <= maxP[d]; p++) {
-              cells += renderClassCell(c, weekMode, d, p, '', 1, false);
+              cells += renderClassCell(c, single?'A':weekMode, d, p, single?' one-week-row':'', 1, false);
             }
             return cells;
           }).join('')}
         </tr>`;
       } else {
         // A週行 + B週行（同じ授業・両方空きの場合は縦結合、異なる場合や入替選択中は点線分割）
-        let rowA = `<tr class="r8-row-a r8-class-span${isGradeEnd ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label">${rowLabelHtml}</th>`;
+        let rowA = `<tr class="r8-row-a r8-class-span${isGradeEnd ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label" ${labelFill}>${rowLabelHtml}</th>`;
         let rowB = `<tr class="r8-row-b r8-class-end${isGradeEnd ? ' r8-grade-end' : ''}">`;
         for (let d = 0; d < 5; d++) {
           for (let p = 1; p <= maxP[d]; p++) {
@@ -1779,6 +1835,15 @@
       }
     }
 
+    if(plan.hasSpecialNeeds && classes.length===getClassKeys(plan,'all').length){
+      tbody+='<tr class="r8-grade-end"><th class="r8-col-label">特別支援学級<br>合同音楽（'+plan.specialNeedsCount+'学級）</th>';
+      maxP.forEach((m,d)=>{for(let p=1;p<=m;p++){
+        const e=plan.extraSlots.find(x=>x.label==='特支'&&x.day===d&&x.period===p&&(weekMode==='both'||x.week===weekMode));
+        const fill=e?IO().lessonColor(plan,0,0,{...e,subject:'music'}):'#FFFFFF';
+        tbody+='<td class="r8-cell is-teacher-cell '+(p===m?'r8-day-end':'')+'" '+colorAttr(fill)+'>'+(e?'音楽':'')+'</td>';
+      }});
+      tbody+='</tr>';
+    }
     // 2. 担任（5・6年）・専科行（希望時）
     if (includeTeachers) {
       const tSchedule = {};
@@ -1846,20 +1911,24 @@
         const entries = (tSchedule[t.id] && tSchedule[t.id][w][d] && tSchedule[t.id][w][d][p]) || [];
         const conflict = entries.length > 1 || (entries.length > 0 && (isUnavail || isShortOff));
 
+        const stripe=t.type==='specialist'?IO().specialistColor(plan,t.id,true):'#FFFFFF';
+        const paint=colorAttr(conflict?'#FFBFBF':stripe);
         if (!entries.length) {
+          if (!isUnavail && !isShortOff && t.type==='specialist' && d===3 && p===6)
+            return `<td ${paint} rowspan="${rowspan}" class="r8-cell is-teacher-cell r8-day-end">委ク</td>`;
           if (isUnavail) {
             const uLab = getUnavailLabel(labelMap, d, p) || '不可';
-            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-unavail${extraCls}${dayEndCls}" title="${esc(`${t.name}: ${uLab}`)}">${esc(uLab)}</td>`;
+            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} ${paint} class="r8-cell is-teacher-cell is-unavail${extraCls}${dayEndCls}" title="${esc(`${t.name}: ${uLab}`)}">${esc(['不可','時短'].includes(uLab)?'✖':uLab)}</td>`;
           }
           if (isShortOff) {
-            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-inactive${extraCls}${dayEndCls}" title="${esc(`${t.name}: 短時間勤務外`)}">時間外</td>`;
+            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} ${paint} class="r8-cell is-teacher-cell is-inactive${extraCls}${dayEndCls}" title="${esc(`${t.name}: 短時間勤務外`)}">時間外</td>`;
           }
-          return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-empty${extraCls}${dayEndCls}">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}・</td>`;
+          return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} ${paint} class="r8-cell is-teacher-cell is-empty${extraCls}${dayEndCls}">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}・</td>`;
         }
 
         const first = entries[0];
-        const text = entries.map(e => `${e.classLabel} ${e.subjectShort}`.trim()).join(' / ');
-        return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell subj-${esc(first.subject)}${conflict ? ' is-conflict' : ''}${extraCls}${dayEndCls}" title="${esc(`${t.name} (${rowspan > 1 ? 'A/B' : w}週 ${days[d]}${p}): ${text}`)}">
+        const text=entries.map(e=>e.subject==='club'?(w==='A'?'委員会':'クラブ'):e.classLabel.replace('-','の')).join(' / ');
+        return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} ${paint} class="r8-cell is-teacher-cell subj-${esc(first.subject)}${conflict ? ' is-conflict' : ''}${extraCls}${dayEndCls}" title="${esc(`${t.name} (${rowspan > 1 ? 'A/B' : w}週 ${days[d]}${p}): ${text}`)}">
           <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(text)}</div>
         </td>`;
       };
@@ -1879,14 +1948,16 @@
             }
           }
           const avgH = formatHours((sumA + sumB) / 2);
-          const lblHtml = `<div class="r8-label-main">${esc(t.name)}</div><div class="r8-label-sub">${esc(t.roleLabel || '')}・${avgH}h</div>`;
+          const spec=t.type==='specialist';
+          const band=colorAttr(spec?IO().specialistColor(plan,t.id,true):IO().homeroomColor(t.cls));
+          const lblHtml=`<div class="r8-label-main">${esc(spec?t.roleLabel:t.name)}</div><div class="r8-label-sub" ${spec?colorAttr('#FFFFFF'):''}>${spec?esc(t.name)+(t.shortTime?' 時短':''):''} ${avgH}h</div>`;
           const unavailList = t.type === 'specialist'
             ? (t.unavailable || [])
             : ((plan.homeroomUnavailable && plan.homeroomUnavailable[t.classKey]) || []);
 
           if (weekMode !== 'both') {
             tbody += `<tr class="r8-class-end${isLastInSec ? ' r8-grade-end' : ''}">
-              <th class="r8-col-label">${lblHtml}</th>
+              <th class="r8-col-label" ${band}>${lblHtml}</th>
               ${[0, 1, 2, 3, 4].map(d => {
                 let cs = '';
                 for (let p = 1; p <= maxP[d]; p++) cs += renderTeacherCell(t, weekMode, d, p, '', 1, false);
@@ -1894,7 +1965,7 @@
               }).join('')}
             </tr>`;
           } else {
-            let rowA = `<tr class="r8-row-a r8-class-span${isLastInSec ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label">${lblHtml}</th>`;
+            let rowA = `<tr class="r8-row-a r8-class-span${isLastInSec ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label" ${band}>${lblHtml}</th>`;
             let rowB = `<tr class="r8-row-b r8-class-end${isLastInSec ? ' r8-grade-end' : ''}">`;
             for (let d = 0; d < 5; d++) {
               for (let p = 1; p <= maxP[d]; p++) {
@@ -1902,7 +1973,7 @@
                 const eB = (tSchedule[t.id] && tSchedule[t.id].B[d] && tSchedule[t.id].B[d][p]) || [];
                 const isUn = findUnavailIndex(unavailList, d, p) !== -1 && !eA.length && !eB.length;
                 const isSh = t.type === 'specialist' && t.shortTime && (p === 1 || p >= 5) && !eA.length && !eB.length;
-                if (sameTeacherEntries(eA, eB, isUn, isSh)) {
+                if (sameTeacherEntries(eA, eB, isUn, isSh) && !eA.some(e=>e.subject==='club')) {
                   rowA += renderTeacherCell(t, 'A', d, p, '', 2, false);
                 } else {
                   rowA += renderTeacherCell(t, 'A', d, p, ' r8-ab-split', 1, true);
@@ -2055,9 +2126,9 @@
     const lockedCls = sl.locked ? ' is-locked' : '';
     const pinTitle = sl.locked ? 'ピン留め中（クリックで解除）' : 'クリックしてピン留め';
 
-    return `<div class="tt-slot subj-${esc(sl.subject)}${lockedCls}${extraCls}" data-ckey="${key}" data-grade="${grade}" data-cls="${cls}" data-week="${week}" data-day="${day}" data-period="${period}" ${swapDataAttr} title="${esc(tooltip || `${sub.name} / ${tLabel}${rLabel ? ' / ' + rLabel : ''}`)}">
+    return `<div ${colorAttr(IO().lessonColor(state.plan,grade,cls,sl))} class="tt-slot subj-${esc(sl.subject)}${lockedCls}${extraCls}" data-ckey="${key}" data-grade="${grade}" data-cls="${cls}" data-week="${week}" data-day="${day}" data-period="${period}" ${swapDataAttr} title="${esc(tooltip || `${sub.name} / ${tLabel}${rLabel ? ' / ' + rLabel : ''}`)}">
       <div class="tt-slot-top">
-        <span class="tt-subj">${showWeekTag ? `<span class="tt-week-tag">${week}</span> ` : ''}${esc(sub.shortName)}</span>
+        <span class="tt-subj">${showWeekTag ? `<span class="tt-week-tag">${week}</span> ` : ''}${esc(IO().getSubjectDisplayName(sl.subject,grade,week))}</span>
         <button type="button" class="tt-pin-btn" data-pin-action="1" title="${pinTitle}" aria-label="${pinTitle}">${sl.locked ? '📌' : '📍'}</button>
       </div>
       <div class="tt-meta">
@@ -2249,6 +2320,8 @@
 
   // ---------- ステップ③ レンダリング ----------
   function renderStep3() {
+    renderPalette(3);
+    requestAnimationFrame(()=>centerActiveTab('step3-tabs'));
     document.querySelectorAll('#step3-tabs .subtab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.s3tab === state.s3Tab);
     });
@@ -2268,6 +2341,8 @@
   function updateStep3AuditBadges() {
     const audit = safeAuditPlan(state.plan);
     const s = audit.summary || { errors: 0, warnings: 0, passed: 0 };
+    const alert=document.getElementById('room-alert');
+    alert.textContent=(audit.categories||[]).filter(c=>c.id==='room_conflict' && c.status!=='ok').flatMap(c=>c.items).slice(0,3).join('　');
     const pillEl = document.getElementById('step3-audit-pill');
     if (pillEl) {
       if (s.errors > 0) {
@@ -2367,9 +2442,11 @@
     renderSwapStatusBar();
 
     const container = document.getElementById('s3-classes-container');
+    const prev=container.querySelector('.r8-overview-wrap');
     const classes = getClassKeys(state.plan, state.s3Grade);
     const catalog = getTeacherCatalog(state.plan);
 
+    const oldX=prev?.scrollLeft||0,oldY=prev?.scrollTop||0;
     if (state.s3ViewMode === 'cards') {
       container.innerHTML = `<div class="classes-grid">
         ${classes.map(c => renderClassTimetableCard(c, state.s3Week, catalog, { mode: 'swap', showHoursCheck: true })).join('')}
@@ -2382,6 +2459,8 @@
       });
     }
 
+    const current=container.querySelector('.r8-overview-wrap');
+    if(prev && current) current.scrollTo(oldX,oldY);
     // ピンボタンクリック
     container.querySelectorAll('button[data-pin-action]').forEach(btn => {
       btn.addEventListener('click', e => {
@@ -2617,7 +2696,7 @@
                 card += `<div class="tt-slot is-empty" style="cursor:default;">${weeks.length > 1 ? `<span class="tt-week-tag">${w}</span> ` : ''}—</div>`;
               } else {
                 const first = entries[0];
-                const text = entries.map(e => `${e.classLabel} ${e.subjectShort}`.trim()).join(' / ');
+                const text=entries.map(e=>e.subject==='club'?(w==='A'?'委員会':'クラブ'):e.classLabel+' '+e.subjectShort).join(' / ');
                 card += `<div class="tt-slot subj-${esc(first.subject)}${conflict ? ' conflict-ring' : ''}" style="cursor:default;">
                   <div class="tt-subj">${weeks.length > 1 ? `<span class="tt-week-tag">${w}</span> ` : ''}${esc(text)}</div>
                   ${conflict ? `<div class="tt-meta"><strong>⚠ 重複・不可</strong></div>` : (first.roomShort ? `<div class="tt-meta"><span>${esc(first.roomShort)}</span></div>` : '')}
@@ -2649,7 +2728,7 @@
     const artShared = (rules.artRoomMode || 'shared') === 'shared';
 
     const roomDefs = [
-      { id: 'science', title: '🔬 理科室', desc: rules.scienceNoOverlap56 !== false ? '5・6年非重複設定' : '重複許可' },
+      { id: 'science', title: '🔬 理科室', desc: rules.scienceNoOverlap56 !== false ? '5・6年の重複を最小化' : '重複許可' },
       { id: 'music1', title: '🎵 音楽室①', desc: '音楽室①の稼働状況' },
       { id: 'music2', title: '🎶 音楽室②', desc: rules.musicTwoRooms !== false ? '2室制（音楽室②）' : '音楽室②（未使用設定）' },
       { id: 'home', title: '🍳 家庭科室', desc: rules.homeNoOverlap56 !== false ? '5・6年非重複設定' : '重複許可' },
@@ -2911,7 +2990,7 @@
       state.lastSolveResult = null;
       state.selectedSwap = null;
       state.swapMap = null;
-      state.s1Tab = 'workloads';
+      state.s1Tab = 'basic';
       saveToStorage();
       renderAll();
       showToast(`「${file.name}」を読み込みました`, 'ok');
@@ -2926,6 +3005,10 @@
       standard: io.exportStandardTimetableXlsx,
       workload: io.exportWorkloadXlsx
     };
+    if(type!=='workload' && state.plan.completedStages.length===7){
+      const audit=safeAuditPlan(state.plan);
+      if(audit.summary.errors>0 && !await askConfirm('未解決の項目があります',audit.summary.errors+'件のエラーがあります。確認用にExcelを出力しますか？','確認用に出力'))return;
+    }
     const fn = fnMap[type];
     if (typeof fn !== 'function') {
       showToast('Excel出力機能が利用できません', 'err');
@@ -2996,14 +3079,14 @@
     const io = IO();
     const defs = (io && io.DEFAULT_SUBJECT_COLORS) || {};
     const custom = (state.plan && state.plan.subjectColors) || {};
-    const keys = Object.keys(Object.assign({}, defs, custom));
+    const keys = Object.keys(defs);
     if (!keys.length) return;
     let css = '';
     for (const k of keys) {
-      const bg = custom[k] || defs[k] || '#FFFFFF';
-      const fg = getContrastText(bg);
+      const bg = io.getSubjectColorHex(state.plan,k);
+      const fg = io.getContrastTextHex(bg);
       css += `.subj-${k} { background-color: ${bg} !important; color: ${fg} !important; }\n`;
-      css += `.r8-cell.subj-${k} .r8-subj-line, .r8-cell.subj-${k} .r8-meta-line { color: ${fg} !important; }\n`;
+      css += `.r8-cell.subj-${k} .r8-subj-line, .r8-cell.subj-${k} .r8-meta-line { color: inherit !important; }\n`;
     }
     let styleEl = document.getElementById('dynamic-subject-colors');
     if (!styleEl) {
@@ -3065,7 +3148,12 @@
     document.querySelectorAll('.step-tab').forEach(btn => {
       btn.addEventListener('click', () => switchStep(Number(btn.dataset.step)));
     });
-    document.getElementById('btn-goto-step2').addEventListener('click', () => switchStep(2));
+    document.getElementById('btn-goto-step2').addEventListener('click', () => {
+      const to={basic:'workloads',workloads:'rules'}[state.s1Tab];
+      if(!to) return switchStep(2);
+      document.querySelector('[data-s1tab="'+to+'"]').click();
+      document.getElementById('step1-tabs').scrollIntoView({block:'start'});
+    });
     document.getElementById('btn-back-step1').addEventListener('click', () => switchStep(1));
     document.getElementById('btn-goto-step3').addEventListener('click', () => switchStep(3));
     document.getElementById('btn-back-step2').addEventListener('click', () => switchStep(2));
@@ -3138,8 +3226,8 @@
         return;
       }
       const hasTimetable = (state.plan && state.plan.completedStages && state.plan.completedStages.length > 0);
-      if (hasTimetable) {
-        const ok = await askConfirm('参考例データの読み込み', '現在の作業内容を参考例データ（サンプル小学校・全18学級）で初期化しますか？', '読み込む');
+      if (hasTimetable || state.plan.meta.school!=='サンプル小学校') {
+        const ok = await askConfirm('参考例データの読み込み', '現在の作業内容を参考例データ（サンプル小学校・全36学級）で初期化しますか？', '読み込む');
         if (!ok) return;
       }
       pushUndoSnapshot();
@@ -3149,10 +3237,10 @@
       state.selectedSwap = null;
       state.swapMap = null;
       state.s3SubjectFilter = '';
-      state.s1Tab = 'workloads';
+      state.s1Tab = 'basic';
       saveToStorage();
       renderAll();
-      showToast('参考例データ（サンプル小学校・18学級）を読み込みました！', 'ok');
+      showToast('参考例データ（サンプル小学校・36学級）を読み込みました！', 'ok');
     });
 
     // 教科の色設定モーダル
@@ -3187,6 +3275,7 @@
     if (btnSaveColors) {
       btnSaveColors.addEventListener('click', () => {
         if (!state.plan) return;
+        state.plan.colorMode='subject';
         state.plan.subjectColors = state.plan.subjectColors || {};
         document.querySelectorAll('#color-picker-grid input[data-color-sub]').forEach(inp => {
           state.plan.subjectColors[inp.dataset.colorSub] = inp.value.toUpperCase();
@@ -3217,7 +3306,7 @@
       }
       const counts = {};
       document.querySelectorAll('#new-counts-grid input[data-new-grade]').forEach(inp => {
-        counts[Number(inp.dataset.newGrade)] = Math.max(1, Math.min(10, parseInt(inp.value, 10) || 1));
+        counts[Number(inp.dataset.newGrade)] = Math.max(0, Math.min(12, parseInt(inp.value, 10) || 0));
       });
       const opts = {
         year: document.getElementById('new-year').value.trim() || '新年度',
@@ -3266,6 +3355,7 @@
     });
     document.getElementById('has-special-needs').addEventListener('change', e => {
       state.plan.hasSpecialNeeds = e.target.checked;
+      renderHeader();renderStep1();
       saveToStorage();
     });
 

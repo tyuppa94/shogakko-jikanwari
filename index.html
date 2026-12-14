@@ -25,7 +25,7 @@
           <div class="brand-texts">
             <div class="brand-title-row">
               <h1 class="brand-title">年度当初の時間割づくり</h1>
-              <span class="brand-badge">自動編成版</span>
+              <span class="brand-badge">自動編成版 3.1</span>
             </div>
             <div id="header-plan-info" class="plan-info-line">読み込み中...</div>
           </div>
@@ -83,6 +83,7 @@
     <main class="app-main">
       <!-- ==================== ステップ① 持ち時数・条件 ==================== -->
       <section id="step-1" class="step-panel active" aria-labelledby="nav-step-1">
+          <div class="flow-note"><strong>いまやること　持ち授業数を読み込む</strong><span>Excelを選ぶと、学級数・担当・時数が入ります。初めての方は、匿名の参考例で操作を試せます。</span></div>
         <!-- アクションバー -->
         <div class="card action-hero-card">
           <div class="action-hero-grid">
@@ -90,13 +91,13 @@
               <div class="dropzone-icon" aria-hidden="true">📊</div>
               <div class="dropzone-text">
                 <strong>「持ち授業数.xlsx」をここにドロップ / クリックして選択</strong>
-                <span>学校でお使いの持ち授業数Excelファイルを取り込みます</span>
+                <span>端末内で処理します。教員欄の括弧書きは自動で除きます。</span>
               </div>
               <input type="file" id="input-import-xlsx" accept=".xlsx" hidden>
             </div>
             <div class="action-hero-buttons">
               <button type="button" id="btn-load-sample" class="btn btn-primary">
-                📘 参考例データで試す
+                参考例で試す（36学級）
               </button>
               <button type="button" id="btn-open-new-plan" class="btn btn-outline">
                 ✨ 新規作成（学級数指定）
@@ -117,7 +118,7 @@
             </div>
             <button type="button" id="btn-dismiss-notices" class="btn btn-ghost btn-xs">閉じる ✕</button>
           </div>
-          <ul id="import-notices-list" class="notice-list"></ul>
+          <ul id="import-notices-list" class="notice-list"></ul><div id="quick-short"></div>
         </div>
 
         <!-- ステップ1 サブタブ -->
@@ -138,6 +139,7 @@
 
         <!-- (a) 基本設定 -->
         <div id="s1-panel-basic" class="s1-subpanel active">
+          <div class="flow-note"><strong>いまやること　A　学級数と日課を確認</strong><span>参考例では4〜6年の通常授業は週28コマ。木曜6校時の委員会・クラブを含めると29枠です。</span></div>
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
@@ -172,9 +174,10 @@
                   <span class="switch-slider"></span>
                   <span class="switch-label-group">
                     <strong>特別支援学級の音楽（特支音楽）を含める</strong>
-                    <small>オンにすると、音楽室の空き枠に特別支援学級の音楽枠を確保・表示します。</small>
+                    <small>合同音楽を週2コマ配置します。他の授業は一覧の空欄に手入力します。</small>
                   </span>
                 </label>
+                <label class="field mt-12">特別支援学級数（合同で1欄）<input type="number" min="1" max="99" id="special-count"></label>
               </div>
             </div>
 
@@ -196,6 +199,7 @@
 
         <!-- (b) 教科担任と持ち時数 -->
         <div id="s1-panel-workloads" class="s1-subpanel">
+          <div class="flow-note"><strong>いまやること　B　各学年の担当と時数を確認</strong><span>週1.5コマは、例えばA週2コマ・B週1コマです。35週換算の端数は上の確認メモで確認できます。</span></div>
           <div class="workloads-toolbar card card-compact mb-16">
             <div class="toolbar-row">
               <div class="pill-group" id="s1-grade-pills" role="group" aria-label="学年選択">
@@ -221,7 +225,7 @@
               <div class="card-header row-between">
                 <div>
                   <h2 class="card-title" id="workloads-matrix-title">6年生 教科担任と週時数</h2>
-                  <p class="card-desc">各教科の「担当教員」と「週あたりの授業時数（A・B平均）」を設定します。</p>
+                  <p class="card-desc">自クラス担当のチェックでは、担任が自分の学級で対象教科を1つ以上教えているかを確認します。</p>
                 </div>
               </div>
               <div class="card-body p-0">
@@ -237,6 +241,7 @@
 
         <!-- (c) 専科・勤務不可・特別教室ルール -->
         <div id="s1-panel-rules" class="s1-subpanel">
+          <div class="flow-note"><strong>いまやること　C　勤務できない時間を確認</strong><span>専科を選び、時短勤務なら「時短」をオンにします。毎日1・5・6校時が授業不可になります。</span></div><div id="shortcuts"></div>
           <div class="rules-layout">
             <!-- 専科・担任の勤務不可設定 -->
             <div class="card">
@@ -276,7 +281,7 @@
 
         <!-- 下部CTA -->
         <div class="bottom-cta-bar">
-          <div class="cta-info">設定は自動保存されています。準備ができたら自動編成へ進みましょう。</div>
+          <div class="cta-info">別の端末で再開するときは「作業データを保存」でJSONを保存します。</div>
           <button type="button" class="btn btn-primary btn-lg" id="btn-goto-step2">
             ステップ②（順番どおり作成）へ進む →
           </button>
@@ -285,6 +290,7 @@
 
       <!-- ==================== ステップ② 順番どおり自動作成 ==================== -->
       <section id="step-2" class="step-panel" aria-labelledby="nav-step-2">
+          <div class="flow-note"><strong>いまやること　まずは段階1の理科を作成</strong><span>一覧で残したい授業をクリックすると📌で固定されます。もう一度押すと解除できます。</span></div><div class="palette"></div>
         <!-- メインアクションバー（段階作成を主役に） -->
         <div class="card mb-16">
           <div class="solver-action-bar">
@@ -392,12 +398,13 @@
 
       <!-- ==================== ステップ③ 確認・微調整・Excel出力 ==================== -->
       <section id="step-3" class="step-panel" aria-labelledby="nav-step-3">
+          <div class="flow-note"><strong>いまやること　確認事項を点検してから印刷</strong><span>「自動チェック結果」で教室と時数を確認し、印刷には「学校書式・A3横1枚」を選びます。</span></div><div class="palette"></div><div id="room-alert" role="status"></div>
         <!-- 上部エクスポートバー -->
         <div class="card export-bar-card mb-16">
           <div class="export-bar-inner">
             <div class="export-buttons">
               <button type="button" id="btn-export-original" class="btn btn-primary">
-                📥 時間割一覧.xlsx（学校書式・絞込付）
+                📥 時間割一覧.xlsx（学校書式・A3横1枚）
               </button>
               <button type="button" id="btn-export-standard" class="btn btn-success">
                 📥 時間割一覧.xlsx（標準・全シート付）
@@ -435,6 +442,7 @@
 
         <!-- Tab 1: 時間割一覧（学級別） -->
         <div id="s3-panel-classes" class="s3-subpanel active">
+          <div class="flow-note"><strong>いまやること　同じ学級で2コマを入れ替える</strong><span>最初の授業を選び、緑枠の移動先を押します。赤枠は移動不可です。共通コマはA週から選択され、上下に分かれます。</span></div>
           <div class="card card-compact mb-12">
             <div class="toolbar-row">
               <div class="toolbar-left">
@@ -501,6 +509,7 @@
 
         <!-- Tab 2: 教員別時間割 -->
         <div id="s3-panel-teachers" class="s3-subpanel">
+          <div class="flow-note"><strong>いまやること　教員ごとの空き時間を確認</strong><span>担任と専科を切り替え、授業の重なりや勤務できない時間を確認します。</span></div>
           <div class="card card-compact mb-12">
             <div class="toolbar-row">
               <div class="pill-group" id="s3-teacher-filter-pills">
@@ -522,6 +531,7 @@
 
         <!-- Tab 3: 特別教室・体育の稼働表 -->
         <div id="s3-panel-rooms" class="s3-subpanel">
+          <div class="flow-note"><strong>いまやること　教室と体育の利用を確認</strong><span>A週・B週の両方で、同時に使用する学級と校内で使える場所を照合します。</span></div>
           <div class="card card-compact mb-12">
             <div class="toolbar-row">
               <div class="toolbar-left">
@@ -543,6 +553,7 @@
 
         <!-- Tab 4: 自動チェック結果 -->
         <div id="s3-panel-audit" class="s3-subpanel">
+          <div class="flow-note"><strong>いまやること　修正が必要なコマを確認</strong><span>エラーは編成条件に反する箇所です。注意には教室の使い分けなど、校内で判断する内容を表示します。</span></div>
           <div id="s3-audit-container"></div>
         </div>
 
@@ -551,7 +562,7 @@
           <button type="button" class="btn btn-outline" id="btn-back-step2">
             ← ステップ②（順番どおり作成）に戻る
           </button>
-          <div class="cta-info">出力したExcelファイルは「学校原本書式」または「標準書式」のまま印刷・配布できます。</div>
+          <div class="cta-info">印刷は学校書式を選びます。特別支援学級の合同音楽以外とSA欄はExcelで追記してください。</div>
         </div>
       </section>
     </main>
@@ -611,7 +622,7 @@
         <button type="button" class="modal-close" data-close-modal="modal-colors" aria-label="閉じる">✕</button>
       </div>
       <div class="modal-body">
-        <p class="card-desc mb-12">各教科の背景色を変更できます。ここで設定した色は<strong>画面の時間割一覧</strong>と<strong>出力するExcelファイル</strong>の両方に反映されます。</p>
+        <p class="card-desc mb-12">保存すると「教科別」に切り替わります。ここで設定した色は<strong>画面の時間割一覧</strong>と<strong>出力するExcelファイル</strong>の両方に反映されます。</p>
         <div id="color-picker-grid" class="color-picker-grid"></div>
       </div>
       <div class="modal-footer">
@@ -646,7 +657,7 @@
             <li><strong>学級別一覧：</strong> 同じ学級内で2つの授業セルをクリックして入れ替えできます。選択中は<strong>緑枠＝問題なく入れ替え可能</strong>、<strong>赤枠＝制約に反する理由あり</strong>として表示されます。「🔍 教科絞込」で国語・算数など特定教科だけを強調表示することもできます。</li>
             <li><strong>教員別時間割：</strong> 5・6年担任と専科教員の持ちコマや空きコマ、勤務不可（✖）をA/B両週で確認できます。</li>
             <li><strong>特別教室・体育の稼働表：</strong> 理科室・音楽室①②・家庭科室・図工室の予約状況と、体育の同時実施学級数を確認できます。</li>
-            <li><strong>Excel出力：</strong> 教科カラー・4階層罫線・F1セルの教科絞込ドロップダウン付き「時間割一覧」と、Excelオートフィルタ対応の「絞込・並替リスト」シートを出力します。</li>
+            <li><strong>Excel出力：</strong> 学校書式はA3横1枚です。F1で教科を強調できます。右の検算列は印刷範囲外です。絞込・並替リストは「全シート付」で出力します。</li>
           </ul>
         </div>
         <div class="help-step">

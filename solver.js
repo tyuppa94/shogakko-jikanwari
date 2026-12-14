@@ -1159,6 +1159,7 @@
           { day: 4, period: 4 }, { day: 0, period: 4 }, { day: 3, period: 2 },
           { day: 2, period: 4 }, { day: 4, period: 5 }, { day: 1, period: 4 }
         ];
+        for(let day=0;day<5;day++) for(let period=1;period<=5;period++) tokPrefs.push({day,period});
         for (var tp = 0; tp < tokPrefs.length && tokCount < 2; tp++) {
           var cand = tokPrefs[tp];
           if (tokDays[cand.day]) continue;
@@ -1177,6 +1178,10 @@
       }
     }
 
+    if(plan.hasSpecialNeeds && (!tokSpec || tokCount<2)){
+      rollbackUndo(plan,undoAll);
+      return {ok:false,reason:'特別支援学級の合同音楽を週2コマ確保できません。専科の役割、音楽室、勤務時間を確認してください。'};
+    }
     // 4-2. 5・6年の「片週音楽（家庭科2hペア予約）」タスクを作成
     var half56Tasks = [];
     var common56Tasks = [];
@@ -4167,6 +4172,11 @@
     }
     var maxAllowedSciOverlap = Math.max(0, Math.round(totalScience56 - availSciSlots56));
     var actualSciSingleOverlap = 0;
+    const scienceConflicts=new Map();
+    for(const w of weeks){
+      const total=plan.extraSlots.filter(e=>e.label==='特支' && (e.week===w||e.week==='AB')).length;
+      if(total!==(plan.hasSpecialNeeds?2:0)) hoursErrs.push(w+'週の特別支援学級の合同音楽は'+total+'コマです。設定を確認し、段階2から作り直してください。');
+    }
 
     for (var wi = 0; wi < 2; wi++) {
       var wk = weeks[wi];
@@ -4190,6 +4200,9 @@
             var sl = plan.timetable[cid][wk][d][p];
             if (!sl) continue;
 
+            const expectedTeacher=plan.assignments[cid][sl.subject]||cid;
+            if(expectedTeacher!==sl.teacherId || (!ctx.specById[sl.teacherId] && !plan.timetable[sl.teacherId]))
+              teacherErrs.push(cid+' '+wk+'週 '+io.DAYS[d]+p+'校時の担当が現在の設定と異なります。固定を確認して再編成してください。');
             // 不可枠チェック
             if (isTeacherUnavailable(ctx, sl.teacherId, d, p)) {
               teacherErrs.push(wk + '週 ' + io.DAYS[d] + p + ': ' + getTeacherLabel(plan, sl.teacherId) + ' が勤務不可枠に「' + cid + ' ' + getSubjectLabel(sl.subject) + '」で配置されています。');
@@ -4249,6 +4262,8 @@
               roomErrs.push(wk + '週 ' + io.DAYS[d] + p + ': 5・6年理科室が重複しています（' + sciClasses.map(function (x) { return x.cid; }).join(', ') + '）。');
             } else {
               actualSciSingleOverlap++;
+              const key=io.DAYS[d]+p+'校時（'+sciClasses.map(x=>x.cid).join('・')+'）';
+              scienceConflicts.set(key,(scienceConflicts.get(key)||'')+wk);
             }
           }
 
@@ -4298,7 +4313,7 @@
     if (actualSciSingleOverlap > maxAllowedSciOverlap * 2) {
       roomErrs.push('5・6年理科の1時間枠重複数が最小許容（' + maxAllowedSciOverlap + '枠分）を超えています。');
     } else if (actualSciSingleOverlap > 0) {
-      roomWarns.push('5・6年理科合計が' + totalScience56 + '時間（理科担当稼働可能枠 週' + availSciSlots56 + 'コマ超）のため、2時間続き重複0・異なる教員間1時間枠のみ最小重複（延べ' + (actualSciSingleOverlap / 2) + '枠）となっています。');
+      roomWarns.push('理科室の調整が必要です。5・6年の理科は週'+totalScience56+'コマ、利用可能な時間帯は週'+availSciSlots56+'枠です。1室の場合は片方を別教室で行ってください。'+Array.from(scienceConflicts,([key,w])=>(w==='AB'?'両週':w+'週')+' '+key).join('、'));
     }
 
     // 日別配置・2時間続き・時数一致チェック
