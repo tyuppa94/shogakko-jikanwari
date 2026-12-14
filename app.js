@@ -45,9 +45,9 @@
     1: [5, 5, 5, 5, 5],
     2: [5, 6, 5, 5, 5],
     3: [5, 6, 5, 5, 6],
-    4: [6, 6, 6, 6, 6],
-    5: [6, 6, 6, 6, 6],
-    6: [6, 6, 6, 6, 6]
+    4: [5, 6, 6, 6, 6],
+    5: [5, 6, 6, 6, 6],
+    6: [5, 6, 6, 6, 6]
   };
 
   const GRADE_STANDARD_SUBJECTS = {
@@ -68,11 +68,17 @@
     unavailMode: 'specialists',
     selectedUnavailId: null,
     unavailClickTag: '不可',
-    s2Grade: '6',
+    s2Grade: '6-5',
     s2Week: 'both',
+    s2ViewMode: 'matrix',
+    s2IncludeTeachers: false,
+    s2HighlightStage: null,
+    s2ShowHighlight: true,
     s3Tab: 'classes',
-    s3Grade: 'all',
+    s3Grade: 'all-asc',
     s3Week: 'both',
+    s3ViewMode: 'matrix',
+    s3IncludeTeachers: true,
     s3TeacherFilter: 'main',
     s3TeacherWeek: 'both',
     s3RoomWeek: 'A',
@@ -191,9 +197,12 @@
   function getClassKeys(plan, gradeFilter) {
     const counts = getGradeCounts(plan);
     const list = [];
-    const grades = gradeFilter && gradeFilter !== 'all'
-      ? [Number(gradeFilter)]
-      : [6, 5, 4, 3, 2, 1];
+    let grades;
+    if (gradeFilter === '6-5') grades = [6, 5];
+    else if (gradeFilter === '6-3') grades = [6, 5, 4, 3];
+    else if (gradeFilter === 'all-asc') grades = [1, 2, 3, 4, 5, 6];
+    else if (!gradeFilter || gradeFilter === 'all') grades = [6, 5, 4, 3, 2, 1];
+    else grades = [Number(gradeFilter)];
     for (const g of grades) {
       const n = counts[g] || 0;
       for (let c = 1; c <= n; c++) {
@@ -201,6 +210,19 @@
       }
     }
     return list;
+  }
+
+  function getStageTargetFilter(stage) {
+    switch (Number(stage)) {
+      case 1: return '6-5';
+      case 2: return '6-3';
+      case 3: return '6-5';
+      case 4: return '6-3';
+      case 5: return '6';
+      case 6: return '5';
+      case 7: return 'all-asc';
+      default: return '6-5';
+    }
   }
 
   function getGradePeriods(plan, grade) {
@@ -459,9 +481,14 @@
         s1Grade: state.s1Grade,
         s2Grade: state.s2Grade,
         s2Week: state.s2Week,
+        s2ViewMode: state.s2ViewMode,
+        s2IncludeTeachers: state.s2IncludeTeachers,
+        s2ShowHighlight: state.s2ShowHighlight,
         s3Tab: state.s3Tab,
         s3Grade: state.s3Grade,
         s3Week: state.s3Week,
+        s3ViewMode: state.s3ViewMode,
+        s3IncludeTeachers: state.s3IncludeTeachers,
         seed: state.seed
       }));
       if (statusEl && textEl) {
@@ -1335,6 +1362,38 @@
     const plan = state.plan;
     const completed = Array.isArray(plan.completedStages) ? plan.completedStages : [];
     const stages = getStageInfos();
+    const nextStageObj = stages.find(st => !completed.includes(st.stage)) || null;
+    const nextStage = nextStageObj ? nextStageObj.stage : null;
+    const completedNums = completed.filter(n => n >= 1 && n <= stages.length);
+    const highestDone = completedNums.length ? Math.max(...completedNums) : null;
+
+    // 主アクションボタンの文言・状態更新
+    const nextBtn = document.getElementById('btn-solve-next');
+    if (nextBtn) {
+      if (nextStageObj) {
+        nextBtn.className = 'btn btn-primary btn-lg';
+        nextBtn.textContent = `▶ 段階${nextStageObj.stage}（${nextStageObj.title}）を作成する`;
+      } else {
+        nextBtn.className = 'btn btn-success btn-lg';
+        nextBtn.textContent = '✓ 全7段階完了 → 確認・Excel出力へ';
+      }
+    }
+    const rerollStageBtn = document.getElementById('btn-solve-stage-reroll');
+    if (rerollStageBtn) {
+      const targetReroll = (state.s2HighlightStage && completed.includes(state.s2HighlightStage))
+        ? state.s2HighlightStage
+        : highestDone;
+      rerollStageBtn.disabled = !targetReroll;
+      rerollStageBtn.dataset.targetStage = targetReroll ? String(targetReroll) : '';
+      rerollStageBtn.textContent = targetReroll
+        ? `🎲 段階${targetReroll}だけ別案にする`
+        : '🎲 今の段階だけ別案にする';
+    }
+    const prevBtn = document.getElementById('btn-stage-prev');
+    if (prevBtn) {
+      prevBtn.disabled = !highestDone;
+      prevBtn.textContent = highestDone ? `↩ 段階${highestDone}を戻す` : '↩ 1段階戻す';
+    }
 
     // メタ表示
     const metaBadge = document.getElementById('solver-meta-badge');
@@ -1356,10 +1415,16 @@
     cardsGrid.innerHTML = stages.map(st => {
       const isDone = completed.includes(st.stage);
       const isFail = failedStage === st.stage;
-      const cls = isFail ? 'failed' : (isDone ? 'done' : '');
+      const isNext = nextStage === st.stage;
+      const isViewing = state.s2HighlightStage === st.stage;
+      const cls = [
+        isFail ? 'failed' : (isDone ? 'done' : ''),
+        isNext ? 'is-next' : '',
+        isViewing ? 'is-viewing' : ''
+      ].filter(Boolean).join(' ');
       const statusBadge = isFail
         ? `<span class="pill pill-err">⚠ 未完了</span>`
-        : (isDone ? `<span class="pill pill-ok">✓ 完了</span>` : `<span class="pill">未実行</span>`);
+        : (isDone ? `<span class="pill pill-ok">✓ 完了</span>` : (isNext ? `<span class="pill pill-info">▶ 次</span>` : `<span class="pill">未実行</span>`));
 
       return `<div class="stage-card ${cls}">
         <div>
@@ -1370,9 +1435,11 @@
           <h3 class="stage-card-title mt-8">${esc(st.title)}</h3>
           <p class="stage-card-desc mt-8">${esc(st.description)}</p>
         </div>
-        <div class="stage-card-actions">
-          <button type="button" class="btn btn-outline btn-xs" data-solve-upto="${st.stage}">ここまで作成</button>
-          ${isDone ? `<button type="button" class="btn btn-ghost btn-xs" data-clear-from="${st.stage}">ここから解除</button>` : ''}
+        <div class="stage-card-actions" style="flex-wrap:wrap;">
+          <button type="button" class="btn ${isNext ? 'btn-primary' : 'btn-outline'} btn-xs" data-solve-upto="${st.stage}">ここまで作成</button>
+          ${isDone ? `<button type="button" class="btn btn-ghost btn-xs" data-view-stage="${st.stage}" title="この段階の対象学年一覧を表示・強調">👁 一覧</button>` : ''}
+          ${isDone ? `<button type="button" class="btn btn-ghost btn-xs" data-reroll-stage="${st.stage}" title="この段階より前は固定して別パターンを作成">🎲 再配置</button>` : ''}
+          ${isDone ? `<button type="button" class="btn btn-ghost btn-xs" data-clear-from="${st.stage}">解除</button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -1380,15 +1447,32 @@
     cardsGrid.querySelectorAll('button[data-solve-upto]').forEach(btn => {
       btn.addEventListener('click', () => handleSolveUpTo(Number(btn.dataset.solveUpto)));
     });
+    cardsGrid.querySelectorAll('button[data-view-stage]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const stNum = Number(btn.dataset.viewStage);
+        state.s2Grade = getStageTargetFilter(stNum);
+        state.s2HighlightStage = stNum;
+        state.s2ShowHighlight = true;
+        saveToStorage();
+        renderStep2();
+        const card = document.getElementById('s2-preview-card');
+        if (card && typeof card.scrollIntoView === 'function') {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    });
+    cardsGrid.querySelectorAll('button[data-reroll-stage]').forEach(btn => {
+      btn.addEventListener('click', () => handleRerollStage(Number(btn.dataset.rerollStage)));
+    });
     cardsGrid.querySelectorAll('button[data-clear-from]').forEach(btn => {
       btn.addEventListener('click', () => handleClearFrom(Number(btn.dataset.clearFrom)));
     });
 
-    renderStep2SummaryBanner(completed, stages.length);
+    renderStep2SummaryBanner(completed, stages.length, nextStageObj);
     renderStep2Preview();
   }
 
-  function renderStep2SummaryBanner(completed, totalStages) {
+  function renderStep2SummaryBanner(completed, totalStages, nextStageObj) {
     const banner = document.getElementById('step2-summary-banner');
     if (!banner) return;
     const res = state.lastSolveResult;
@@ -1397,10 +1481,11 @@
     const warnCount = (audit.summary && audit.summary.warnings) || 0;
 
     if (res && res.ok === false) {
+      const reasonHtml = esc(res.reason || '条件が厳しすぎる可能性があります。ステップ①のルールや勤務不可、またはピン留めを見直してください。').replace(/\n/g, '<br>');
       banner.innerHTML = `<div class="summary-banner error">
         <div>
           <strong>⚠️ 一部の条件で時間割を確定できませんでした（段階 ${esc(res.failedStage || '?')}）</strong>
-          <div class="text-sm mt-8">${esc(res.reason || '条件が厳しすぎる可能性があります。ステップ①のルールや勤務不可、またはピン留めを見直してください。')}</div>
+          <div class="text-sm mt-8">${reasonHtml}</div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-s2-goto-audit">詳細を確認</button>
       </div>`;
@@ -1408,21 +1493,22 @@
       banner.innerHTML = `<div class="summary-banner idle">
         <div>
           <strong>まだ時間割が作成されていません</strong>
-          <div class="text-sm">上の「✨ すべて自動で一気に作成」または「▶ 次の1ステップだけ作成」を押して作成を開始してください。</div>
+          <div class="text-sm">まずは「▶ 段階1（理科 5・6年）を作成する」で1段階ずつ一覧を見ながら組み立てるのが堅実です（一括作成も利用できます）。</div>
         </div>
       </div>`;
     } else if (completed.length < totalStages) {
+      const nextText = nextStageObj ? `次は「段階${nextStageObj.stage}（${esc(nextStageObj.title)}）」です。` : '';
       banner.innerHTML = `<div class="summary-banner warn">
         <div>
           <strong>段階 ${completed.length} / ${totalStages} まで配置しました</strong>
-          <div class="text-sm">「▶ 次の1ステップだけ作成」で次の段階に進むか、「✨ すべて自動で一気に作成」で残りを完成させられます。</div>
+          <div class="text-sm">下の時間割一覧で配置を確認・📌ピン留めできます。${nextText}</div>
         </div>
       </div>`;
     } else if (errCount === 0 && warnCount === 0) {
       banner.innerHTML = `<div class="summary-banner ok">
         <div>
           <strong>🎉 すべての条件を満たしました！（エラー 0件・注意 0件）</strong>
-          <div class="text-sm">7段階すべてが制約違反なしで完成しました。ピン留めやステップ③での最終確認・Excel出力へ進めます。</div>
+          <div class="text-sm">7段階すべてが制約違反なしで完成しました。下の時間割一覧やステップ③で微調整・Excel出力へ進めます。</div>
         </div>
         <button type="button" class="btn btn-success btn-sm" id="btn-s2-goto-step3-inline">確認・Excel出力へ →</button>
       </div>`;
@@ -1438,7 +1524,7 @@
       banner.innerHTML = `<div class="summary-banner error">
         <div>
           <strong>⚠️ 時間割は配置されましたが、修正が必要な箇所が ${errCount}件あります</strong>
-          <div class="text-sm">「🎲 別パターンで再作成」を試すか、ステップ③の「自動チェック結果」で詳細をご確認ください。</div>
+          <div class="text-sm">「🔄 全体を別パターンで再作成」または「🎲 再配置」を試すか、ステップ③の「自動チェック結果」で詳細をご確認ください。</div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-s2-goto-audit">エラー詳細を見る</button>
       </div>`;
@@ -1474,12 +1560,19 @@
   }
 
   function renderStep2Preview() {
+    document.querySelectorAll('#s2-viewmode-pills .pill-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.view === state.s2ViewMode);
+    });
     document.querySelectorAll('#s2-grade-pills .pill-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.grade === state.s2Grade);
     });
     document.querySelectorAll('#s2-week-pills .pill-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.week === state.s2Week);
     });
+    const hlToggle = document.getElementById('s2-highlight-toggle');
+    if (hlToggle) hlToggle.checked = Boolean(state.s2ShowHighlight);
+    const incT = document.getElementById('s2-include-teachers');
+    if (incT) incT.checked = Boolean(state.s2IncludeTeachers);
 
     const pinBadge = document.getElementById('pin-count-badge');
     if (pinBadge) pinBadge.textContent = `📌 固定中: ${countPinnedSlots(state.plan)}コマ`;
@@ -1487,24 +1580,350 @@
     const container = document.getElementById('s2-preview-grid');
     const classes = getClassKeys(state.plan, state.s2Grade);
     const catalog = getTeacherCatalog(state.plan);
+    const hlStage = state.s2ShowHighlight ? state.s2HighlightStage : null;
 
-    container.innerHTML = `<div class="classes-grid">
-      ${classes.map(c => renderClassTimetableCard(c, state.s2Week, catalog, { mode: 'preview' })).join('')}
-    </div>`;
+    if (state.s2ViewMode === 'cards') {
+      container.innerHTML = `<div class="classes-grid">
+        ${classes.map(c => renderClassTimetableCard(c, state.s2Week, catalog, { mode: 'preview' })).join('')}
+      </div>`;
+    } else {
+      container.innerHTML = renderOverviewMatrixHtml(state.plan, classes, state.s2Week, catalog, {
+        mode: 'preview',
+        highlightStage: hlStage,
+        includeTeachers: Boolean(state.s2IncludeTeachers)
+      });
+    }
 
-    container.querySelectorAll('.tt-slot[data-week]').forEach(el => {
+    container.querySelectorAll('.tt-slot[data-week], .r8-cell[data-r8-cell][data-week]').forEach(el => {
       el.addEventListener('click', () => {
         const key = el.dataset.ckey;
-        const week = el.dataset.week;
+        const wkAttr = el.dataset.week;
         const day = Number(el.dataset.day);
         const period = Number(el.dataset.period);
-        const slot = getSlot(state.plan, key, week, day, period);
-        if (!slot) return;
-        slot.locked = !slot.locked;
+        if (wkAttr === 'AB') {
+          const sA = getSlot(state.plan, key, 'A', day, period);
+          const sB = getSlot(state.plan, key, 'B', day, period);
+          if (!sA && !sB) return;
+          const nextLock = !((sA && sA.locked) || (sB && sB.locked));
+          if (sA) sA.locked = nextLock;
+          if (sB) sB.locked = nextLock;
+        } else {
+          const slot = getSlot(state.plan, key, wkAttr, day, period);
+          if (!slot) return;
+          slot.locked = !slot.locked;
+        }
         saveToStorage();
         renderStep2Preview();
       });
     });
+  }
+
+  // ---------- 共通：R8原本形式 横長「時間割一覧」マトリクス描画 ----------
+  function renderOverviewMatrixHtml(plan, classes, weekMode, catalog, opts) {
+    opts = opts || {};
+    if (!classes || !classes.length) {
+      return `<div class="text-muted text-sm">表示対象の学級がありません。</div>`;
+    }
+
+    const days = getDays();
+    const isSwapMode = opts.mode === 'swap';
+    const hlStage = opts.highlightStage ? Number(opts.highlightStage) : null;
+    const includeTeachers = Boolean(opts.includeTeachers);
+
+    // 表示対象（＋教員行表示時は全校）の各曜日最大校時数を算出
+    const maxP = [5, 5, 5, 5, 5];
+    const periodProbeGrades = includeTeachers ? [1, 2, 3, 4, 5, 6] : [...new Set(classes.map(c => c.grade))];
+    for (const pg of periodProbeGrades) {
+      const gp = getGradePeriods(plan, pg);
+      for (let d = 0; d < 5; d++) {
+        if (gp[d] > maxP[d]) maxP[d] = gp[d];
+      }
+    }
+    const totalCols = 1 + maxP[0] + maxP[1] + maxP[2] + maxP[3] + maxP[4];
+
+    const slotEquals = (a, b) => {
+      if (!a && !b) return true;
+      if (!a || !b) return false;
+      return a.subject === b.subject &&
+        a.teacherId === b.teacherId &&
+        Boolean(a.locked) === Boolean(b.locked) &&
+        Number(a.stage || 0) === Number(b.stage || 0);
+    };
+
+    let thead = `<thead>
+      <tr class="r8-head-days">
+        <th rowspan="2" class="r8-col-label">学級・担当</th>
+        ${[0, 1, 2, 3, 4].map(d => `<th colspan="${maxP[d]}" class="r8-day-${d} r8-day-end">${esc(days[d])}曜日</th>`).join('')}
+      </tr>
+      <tr class="r8-head-periods">
+        ${[0, 1, 2, 3, 4].map(d => {
+          let pths = '';
+          for (let p = 1; p <= maxP[d]; p++) {
+            pths += `<th class="${p === maxP[d] ? 'r8-day-end' : ''}">${p}</th>`;
+          }
+          return pths;
+        }).join('')}
+      </tr>
+    </thead>`;
+
+    let tbody = '<tbody>';
+
+    const renderClassCell = (c, w, d, p, extraCls, rowspan, showWkBadge) => {
+      const periods = getGradePeriods(plan, c.grade);
+      const dayEndCls = p === maxP[d] ? ' r8-day-end' : '';
+      if (p > periods[d]) {
+        return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-inactive${extraCls}${dayEndCls}" title="授業なし">—</td>`;
+      }
+      const sl = getSlot(plan, c.key, w, d, p);
+      const wkAttr = rowspan > 1 ? 'AB' : w;
+      let swapCls = '';
+      let swapData = '';
+      let swapTip = '';
+
+      if (isSwapMode && state.selectedSwap && rowspan === 1) {
+        const sel = state.selectedSwap;
+        if (sel.grade === c.grade && sel.cls === c.cls) {
+          if (sel.week === w && sel.day === d && sel.period === p) {
+            swapCls = ' swap-selected';
+            swapTip = '選択中（もう一度クリックで解除）';
+          } else if (state.swapMap) {
+            const check = state.swapMap.get(`${w}-${d}-${p}`);
+            if (check && check.ok) {
+              swapCls = ' swap-valid';
+              swapTip = 'クリックして入れ替え可能';
+              swapData = `data-swap-ok="1"`;
+            } else {
+              const issues = (check && Array.isArray(check.issues) && check.issues.length)
+                ? check.issues.join(' / ')
+                : '制約に反するため入れ替えできません';
+              swapCls = ' swap-invalid';
+              swapTip = `入れ替え不可: ${issues}`;
+              swapData = `data-swap-ok="0" data-swap-issues="${esc(issues)}"`;
+            }
+          }
+        }
+      }
+
+      if (!sl || !sl.subject) {
+        const emptyTip = swapTip || `空きコマ（${w}週 ${days[d]}${p} / クリックで${isSwapMode ? '入替対象に選択' : '確認'}）`;
+        return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-empty${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(emptyTip)}">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}・</td>`;
+      }
+
+      const sub = getSubjectInfo(sl.subject);
+      const tLabel = getTeacherShortLabel(sl.teacherId, catalog);
+      const rLabel = getRoomShortLabel(sl.room);
+      const isNonHr = sl.teacherId && sl.teacherId !== c.key;
+      const metaSub = isNonHr ? tLabel : (rLabel || '');
+      const lockedCls = sl.locked ? ' is-locked' : '';
+      const hlCls = (hlStage && Number(sl.stage) === hlStage) ? ' is-stage-highlight' : '';
+      const wkDesc = wkAttr === 'AB' ? 'A・B共通' : `${w}週`;
+      const baseTip = `${c.grade}年${c.cls}組 ${days[d]}${p}(${wkDesc}): ${sub.name} / ${tLabel}${rLabel ? ' / ' + rLabel : ''}`;
+      const pinBtnHtml = isSwapMode
+        ? `<button type="button" class="r8-cell-pin-btn" data-pin-action="1" title="${sl.locked ? 'ピン留め中（解除）' : 'ピン留めする'}">${sl.locked ? '📌' : '📍'}</button>`
+        : (sl.locked ? `<span class="r8-pin-ind" title="ピン留め固定中">📌</span>` : '');
+
+      return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell subj-${esc(sl.subject)}${lockedCls}${hlCls}${extraCls}${dayEndCls}${swapCls}" data-r8-cell="1" data-ckey="${c.key}" data-grade="${c.grade}" data-cls="${c.cls}" data-week="${wkAttr}" data-day="${d}" data-period="${p}" ${swapData} title="${esc(swapTip || baseTip)}">
+        <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(sub.shortName)}</div>
+        ${metaSub ? `<div class="r8-meta-line">${esc(metaSub)}</div>` : ''}
+        ${pinBtnHtml}
+      </td>`;
+    };
+
+    // 1. 学級行
+    for (let idx = 0; idx < classes.length; idx++) {
+      const c = classes[idx];
+      const next = classes[idx + 1];
+      const isGradeEnd = !next || next.grade !== c.grade;
+      const hrRaw = ((plan.homeroomNames && plan.homeroomNames[c.key]) || '').trim();
+      const genericHr = `${c.grade}年${c.cls}組担任`;
+      const hrSub = hrRaw && hrRaw !== genericHr ? hrRaw : '';
+      const isClassSwapping = isSwapMode && state.selectedSwap && state.selectedSwap.grade === c.grade && state.selectedSwap.cls === c.cls;
+      const rowLabelHtml = `<div class="r8-label-main">${c.grade}年${c.cls}組</div>${hrSub ? `<div class="r8-label-sub">${esc(hrSub)}</div>` : ''}`;
+
+      if (weekMode !== 'both') {
+        tbody += `<tr class="r8-class-end${isGradeEnd ? ' r8-grade-end' : ''}">
+          <th class="r8-col-label">${rowLabelHtml}</th>
+          ${[0, 1, 2, 3, 4].map(d => {
+            let cells = '';
+            for (let p = 1; p <= maxP[d]; p++) {
+              cells += renderClassCell(c, weekMode, d, p, '', 1, false);
+            }
+            return cells;
+          }).join('')}
+        </tr>`;
+      } else {
+        // A週行 + B週行（同じ授業・両方空きの場合は縦結合、異なる場合や入替選択中は点線分割）
+        let rowA = `<tr class="r8-row-a r8-class-span${isGradeEnd ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label">${rowLabelHtml}</th>`;
+        let rowB = `<tr class="r8-row-b r8-class-end${isGradeEnd ? ' r8-grade-end' : ''}">`;
+        for (let d = 0; d < 5; d++) {
+          for (let p = 1; p <= maxP[d]; p++) {
+            const periods = getGradePeriods(plan, c.grade);
+            const inactive = p > periods[d];
+            const sA = inactive ? null : getSlot(plan, c.key, 'A', d, p);
+            const sB = inactive ? null : getSlot(plan, c.key, 'B', d, p);
+            const canMerge = inactive || (!isClassSwapping && slotEquals(sA, sB));
+            if (canMerge) {
+              rowA += renderClassCell(c, 'A', d, p, '', 2, false);
+            } else {
+              rowA += renderClassCell(c, 'A', d, p, ' r8-ab-split', 1, true);
+              rowB += renderClassCell(c, 'B', d, p, '', 1, true);
+            }
+          }
+        }
+        rowA += '</tr>';
+        rowB += '</tr>';
+        tbody += rowA + rowB;
+      }
+    }
+
+    // 2. 担任（5・6年）・専科行（希望時）
+    if (includeTeachers) {
+      const tSchedule = {};
+      const addTSlot = (tid, w, d, p, info) => {
+        if (!tSchedule[tid]) tSchedule[tid] = { A: {}, B: {} };
+        if (!tSchedule[tid][w][d]) tSchedule[tid][w][d] = {};
+        if (!tSchedule[tid][w][d][p]) tSchedule[tid][w][d][p] = [];
+        tSchedule[tid][w][d][p].push(info);
+      };
+      for (const ac of getClassKeys(plan, 'all')) {
+        const gp = getGradePeriods(plan, ac.grade);
+        for (const w of ['A', 'B']) {
+          for (let d = 0; d < 5; d++) {
+            for (let p = 1; p <= gp[d]; p++) {
+              const sl = getSlot(plan, ac.key, w, d, p);
+              if (!sl || !sl.subject) continue;
+              const tid = sl.teacherId || catalog.homeroomIdByClass[ac.key];
+              if (!tid) continue;
+              addTSlot(tid, w, d, p, {
+                classLabel: `${ac.grade}-${ac.cls}`,
+                subject: sl.subject,
+                subjectShort: getSubjectInfo(sl.subject).shortName
+              });
+            }
+          }
+        }
+      }
+      if (Array.isArray(plan.extraSlots)) {
+        for (const ex of plan.extraSlots) {
+          if (!ex || !ex.teacherId) continue;
+          const exWeeks = ex.week === 'AB' ? ['A', 'B'] : [ex.week || 'A'];
+          for (const ew of exWeeks) {
+            addTSlot(ex.teacherId, ew, Number(ex.day), Number(ex.period), {
+              classLabel: ex.label || '特支',
+              subject: 'extra',
+              subjectShort: ''
+            });
+          }
+        }
+      }
+
+      const hrs5 = catalog.homeroomsList.filter(h => h.grade === 5).sort((a, b) => a.cls - b.cls);
+      const hrs6 = catalog.homeroomsList.filter(h => h.grade === 6).sort((a, b) => a.cls - b.cls);
+      const teacherSections = [
+        { title: '👩‍🏫 5年担任の持ち時間', groups: [hrs5] },
+        { title: '👩‍🏫 6年担任の持ち時間', groups: [hrs6] },
+        { title: '🔬 専科教員の持ち時間', groups: [catalog.specialistsList] }
+      ];
+
+      const sameTeacherEntries = (e1, e2, u1, s1) => {
+        if (u1 || s1) return true;
+        if (e1.length !== e2.length) return false;
+        if (e1.length === 0) return true;
+        return e1.map(x => `${x.classLabel}${x.subjectShort}`).join('/') === e2.map(x => `${x.classLabel}${x.subjectShort}`).join('/');
+      };
+
+      const renderTeacherCell = (t, w, d, p, extraCls, rowspan, showWkBadge) => {
+        const dayEndCls = p === maxP[d] ? ' r8-day-end' : '';
+        const unavailList = t.type === 'specialist'
+          ? (t.unavailable || [])
+          : ((plan.homeroomUnavailable && plan.homeroomUnavailable[t.classKey]) || []);
+        const labelMap = t.type === 'specialist' ? (t.unavailableLabel || {}) : {};
+        const isUnavail = findUnavailIndex(unavailList, d, p) !== -1;
+        const isShortOff = t.type === 'specialist' && t.shortTime && (p === 1 || p >= 5);
+        const entries = (tSchedule[t.id] && tSchedule[t.id][w][d] && tSchedule[t.id][w][d][p]) || [];
+        const conflict = entries.length > 1 || (entries.length > 0 && (isUnavail || isShortOff));
+
+        if (!entries.length) {
+          if (isUnavail) {
+            const uLab = getUnavailLabel(labelMap, d, p) || '不可';
+            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-unavail${extraCls}${dayEndCls}" title="${esc(`${t.name}: ${uLab}`)}">${esc(uLab)}</td>`;
+          }
+          if (isShortOff) {
+            return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-inactive${extraCls}${dayEndCls}" title="${esc(`${t.name}: 短時間勤務外`)}">時間外</td>`;
+          }
+          return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell is-empty${extraCls}${dayEndCls}">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}・</td>`;
+        }
+
+        const first = entries[0];
+        const text = entries.map(e => `${e.classLabel} ${e.subjectShort}`.trim()).join(' / ');
+        return `<td${rowspan > 1 ? ` rowspan="${rowspan}"` : ''} class="r8-cell is-teacher-cell subj-${esc(first.subject)}${conflict ? ' is-conflict' : ''}${extraCls}${dayEndCls}" title="${esc(`${t.name} (${rowspan > 1 ? 'A/B' : w}週 ${days[d]}${p}): ${text}`)}">
+          <div class="r8-subj-line">${showWkBadge ? `<span class="r8-wk-badge">${w}</span>` : ''}${esc(text)}</div>
+        </td>`;
+      };
+
+      for (const sec of teacherSections) {
+        const list = sec.groups[0] || [];
+        if (!list.length) continue;
+        tbody += `<tr class="r8-section-row"><th colspan="${totalCols}">${esc(sec.title)}</th></tr>`;
+        for (let ti = 0; ti < list.length; ti++) {
+          const t = list[ti];
+          const isLastInSec = ti === list.length - 1;
+          let sumA = 0, sumB = 0;
+          for (let d = 0; d < 5; d++) {
+            for (let p = 1; p <= maxP[d]; p++) {
+              sumA += ((tSchedule[t.id] && tSchedule[t.id].A[d] && tSchedule[t.id].A[d][p]) || []).length;
+              sumB += ((tSchedule[t.id] && tSchedule[t.id].B[d] && tSchedule[t.id].B[d][p]) || []).length;
+            }
+          }
+          const avgH = formatHours((sumA + sumB) / 2);
+          const lblHtml = `<div class="r8-label-main">${esc(t.name)}</div><div class="r8-label-sub">${esc(t.roleLabel || '')}・${avgH}h</div>`;
+          const unavailList = t.type === 'specialist'
+            ? (t.unavailable || [])
+            : ((plan.homeroomUnavailable && plan.homeroomUnavailable[t.classKey]) || []);
+
+          if (weekMode !== 'both') {
+            tbody += `<tr class="r8-class-end${isLastInSec ? ' r8-grade-end' : ''}">
+              <th class="r8-col-label">${lblHtml}</th>
+              ${[0, 1, 2, 3, 4].map(d => {
+                let cs = '';
+                for (let p = 1; p <= maxP[d]; p++) cs += renderTeacherCell(t, weekMode, d, p, '', 1, false);
+                return cs;
+              }).join('')}
+            </tr>`;
+          } else {
+            let rowA = `<tr class="r8-row-a r8-class-span${isLastInSec ? ' r8-grade-span' : ''}"><th rowspan="2" class="r8-col-label">${lblHtml}</th>`;
+            let rowB = `<tr class="r8-row-b r8-class-end${isLastInSec ? ' r8-grade-end' : ''}">`;
+            for (let d = 0; d < 5; d++) {
+              for (let p = 1; p <= maxP[d]; p++) {
+                const eA = (tSchedule[t.id] && tSchedule[t.id].A[d] && tSchedule[t.id].A[d][p]) || [];
+                const eB = (tSchedule[t.id] && tSchedule[t.id].B[d] && tSchedule[t.id].B[d][p]) || [];
+                const isUn = findUnavailIndex(unavailList, d, p) !== -1 && !eA.length && !eB.length;
+                const isSh = t.type === 'specialist' && t.shortTime && (p === 1 || p >= 5) && !eA.length && !eB.length;
+                if (sameTeacherEntries(eA, eB, isUn, isSh)) {
+                  rowA += renderTeacherCell(t, 'A', d, p, '', 2, false);
+                } else {
+                  rowA += renderTeacherCell(t, 'A', d, p, ' r8-ab-split', 1, true);
+                  rowB += renderTeacherCell(t, 'B', d, p, '', 1, true);
+                }
+              }
+            }
+            tbody += rowA + '</tr>' + rowB + '</tr>';
+          }
+        }
+      }
+    }
+
+    tbody += '</tbody>';
+
+    const legend = `<div class="r8-overview-legend">
+      <span class="r8-legend-item"><span class="r8-legend-line thick"></span>学年・曜日の区切り（太線）</span>
+      <span class="r8-legend-item"><span class="r8-legend-line medium"></span>クラス間の区切り（中線）</span>
+      <span class="r8-legend-item"><span class="r8-legend-line dashed"></span>A週(上) / B週(下)（点線）</span>
+      <span class="r8-legend-item">📌 固定中</span>
+      ${hlStage ? `<span class="r8-legend-item" style="color:#1d4ed8;font-weight:700;">□ 段階${hlStage}の配置を強調表示中</span>` : ''}
+    </div>`;
+
+    return `${legend}<div class="r8-overview-wrap"><table class="r8-overview-table">${thead}${tbody}</table></div>`;
   }
 
   // ---------- 共通：学級時間割カード描画 ----------
@@ -1662,6 +2081,13 @@
       }
       state.lastSolveMs = res && res.elapsedMs !== undefined ? res.elapsedMs : null;
       state.lastSolveResult = res || null;
+      if (res && res.ok) {
+        state.s2Grade = 'all-asc';
+        state.s2HighlightStage = null;
+      } else if (res && res.failedStage) {
+        state.s2Grade = getStageTargetFilter(res.failedStage);
+        state.s2HighlightStage = res.failedStage;
+      }
       saveToStorage();
       renderHeader();
       renderStep2();
@@ -1679,7 +2105,7 @@
     const completed = Array.isArray(state.plan.completedStages) ? state.plan.completedStages : [];
     const nextStage = [1, 2, 3, 4, 5, 6, 7].find(s => !completed.includes(s));
     if (!nextStage) {
-      showToast('すでに7段階すべて完了しています。「別パターンで再作成」も試せます。', 'ok');
+      switchStep(3);
       return;
     }
     handleSolveUpTo(nextStage);
@@ -1696,15 +2122,80 @@
       }
       state.lastSolveMs = res && res.elapsedMs !== undefined ? res.elapsedMs : null;
       state.lastSolveResult = res || null;
+      const focusStage = (res && res.ok) ? upToStage : ((res && res.failedStage) || upToStage);
+      state.s2Grade = getStageTargetFilter(focusStage);
+      state.s2HighlightStage = focusStage;
+      state.s2ShowHighlight = true;
       saveToStorage();
       renderHeader();
       renderStep2();
+      const card = document.getElementById('s2-preview-card');
+      if (res && res.ok && card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
       if (res && res.ok) {
-        showToast(`段階 ${upToStage} まで作成しました`, 'ok');
+        showToast(`段階 ${upToStage} を作成しました`, 'ok');
       } else {
         showToast((res && res.reason) || `段階 ${upToStage} で配置できないコマがありました`, 'warn');
       }
     });
+  }
+
+  function handleRerollStage(stage) {
+    const sv = Solver();
+    if (!sv) return;
+    const targetStage = Number(stage);
+    if (!targetStage || targetStage < 1 || targetStage > 7) return;
+    state.seed += 1;
+    runWithBusy(`段階 ${targetStage} の別パターンを作成しています...`, () => {
+      pushUndoSnapshot();
+      const base = safeNormalize(sv.clearUnlocked(clonePlan(state.plan), targetStage));
+      base.completedStages = (base.completedStages || []).filter(s => s < targetStage);
+      const res = sv.solveStage(base, targetStage, {
+        seed: state.seed,
+        preserveLocked: true,
+        preserveEarlierStages: true
+      });
+      if (res && res.plan) {
+        state.plan = safeNormalize(res.plan);
+      }
+      state.lastSolveMs = res && res.elapsedMs !== undefined ? res.elapsedMs : null;
+      state.lastSolveResult = res || null;
+      state.s2Grade = getStageTargetFilter(targetStage);
+      state.s2HighlightStage = targetStage;
+      state.s2ShowHighlight = true;
+      saveToStorage();
+      renderHeader();
+      renderStep2();
+      if (res && res.ok) {
+        showToast(`段階 ${targetStage} を別パターンで再配置しました（段階${targetStage > 1 ? `1〜${targetStage - 1}は保持` : '新規'}）`, 'ok');
+      } else {
+        showToast((res && res.reason) || `段階 ${targetStage} の別案が見つかりませんでした`, 'warn');
+      }
+    });
+  }
+
+  function handleStepBackStage() {
+    const sv = Solver();
+    if (!sv) return;
+    const completed = Array.isArray(state.plan.completedStages) ? state.plan.completedStages : [];
+    const nums = completed.filter(s => s >= 1 && s <= 7);
+    if (!nums.length) {
+      showToast('まだ戻せる段階がありません', 'warn');
+      return;
+    }
+    const lastStage = Math.max(...nums);
+    pushUndoSnapshot();
+    const cleared = safeNormalize(sv.clearUnlocked(clonePlan(state.plan), lastStage));
+    cleared.completedStages = (cleared.completedStages || []).filter(s => s < lastStage);
+    state.plan = cleared;
+    state.lastSolveResult = null;
+    state.s2HighlightStage = lastStage > 1 ? (lastStage - 1) : null;
+    state.s2Grade = getStageTargetFilter(state.s2HighlightStage || 1);
+    saveToStorage();
+    renderHeader();
+    renderStep2();
+    showToast(`段階 ${lastStage} の配置を解除して1段階戻しました`, 'ok');
   }
 
   async function handleClearFrom(fromStage) {
@@ -1717,8 +2208,12 @@
     if (!ok) return;
 
     pushUndoSnapshot();
-    state.plan = safeNormalize(sv.clearUnlocked(clonePlan(state.plan), fromStage));
+    const cleared = safeNormalize(sv.clearUnlocked(clonePlan(state.plan), fromStage));
+    cleared.completedStages = (cleared.completedStages || []).filter(s => s < fromStage);
+    state.plan = cleared;
     state.lastSolveResult = null;
+    state.s2HighlightStage = fromStage > 1 ? (fromStage - 1) : null;
+    state.s2Grade = getStageTargetFilter(state.s2HighlightStage || 1);
     saveToStorage();
     renderHeader();
     renderStep2();
@@ -1851,12 +2346,17 @@
   }
 
   function renderStep3Classes() {
+    document.querySelectorAll('#s3-viewmode-pills .pill-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.view === state.s3ViewMode);
+    });
     document.querySelectorAll('#s3-grade-pills .pill-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.grade === state.s3Grade);
     });
     document.querySelectorAll('#s3-week-pills .pill-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.week === state.s3Week);
     });
+    const incT3 = document.getElementById('s3-include-teachers');
+    if (incT3) incT3.checked = Boolean(state.s3IncludeTeachers);
 
     if (state.selectedSwap && !state.swapMap) {
       state.swapMap = computeSwapMap(state.plan, state.selectedSwap);
@@ -1867,23 +2367,39 @@
     const classes = getClassKeys(state.plan, state.s3Grade);
     const catalog = getTeacherCatalog(state.plan);
 
-    container.innerHTML = `<div class="classes-grid">
-      ${classes.map(c => renderClassTimetableCard(c, state.s3Week, catalog, { mode: 'swap', showHoursCheck: true })).join('')}
-    </div>`;
+    if (state.s3ViewMode === 'cards') {
+      container.innerHTML = `<div class="classes-grid">
+        ${classes.map(c => renderClassTimetableCard(c, state.s3Week, catalog, { mode: 'swap', showHoursCheck: true })).join('')}
+      </div>`;
+    } else {
+      container.innerHTML = renderOverviewMatrixHtml(state.plan, classes, state.s3Week, catalog, {
+        mode: 'swap',
+        includeTeachers: Boolean(state.s3IncludeTeachers)
+      });
+    }
 
     // ピンボタンクリック
     container.querySelectorAll('button[data-pin-action]').forEach(btn => {
       btn.addEventListener('click', e => {
         e.stopPropagation();
-        const slotEl = btn.closest('.tt-slot');
+        const slotEl = btn.closest('.tt-slot, .r8-cell');
         if (!slotEl) return;
         const key = slotEl.dataset.ckey;
-        const week = slotEl.dataset.week;
+        const wkAttr = slotEl.dataset.week;
         const day = Number(slotEl.dataset.day);
         const period = Number(slotEl.dataset.period);
-        const sl = getSlot(state.plan, key, week, day, period);
-        if (!sl) return;
-        sl.locked = !sl.locked;
+        if (wkAttr === 'AB') {
+          const sA = getSlot(state.plan, key, 'A', day, period);
+          const sB = getSlot(state.plan, key, 'B', day, period);
+          if (!sA && !sB) return;
+          const nextLock = !((sA && sA.locked) || (sB && sB.locked));
+          if (sA) sA.locked = nextLock;
+          if (sB) sB.locked = nextLock;
+        } else {
+          const sl = getSlot(state.plan, key, wkAttr, day, period);
+          if (!sl) return;
+          sl.locked = !sl.locked;
+        }
         if (state.selectedSwap) {
           state.swapMap = computeSwapMap(state.plan, state.selectedSwap);
         }
@@ -1893,12 +2409,13 @@
     });
 
     // セルクリック（入れ替え選択・実行）
-    container.querySelectorAll('.tt-slot[data-week]').forEach(el => {
+    container.querySelectorAll('.tt-slot[data-week], .r8-cell[data-r8-cell][data-week]').forEach(el => {
       el.addEventListener('click', () => {
+        const rawWeek = el.dataset.week;
         const cell = {
           grade: Number(el.dataset.grade),
           cls: Number(el.dataset.cls),
-          week: el.dataset.week,
+          week: rawWeek === 'AB' ? 'A' : rawWeek,
           day: Number(el.dataset.day),
           period: Number(el.dataset.period)
         };
@@ -2677,10 +3194,23 @@
     document.getElementById('btn-solve-all').addEventListener('click', () => handleSolveAll(false));
     document.getElementById('btn-solve-reroll').addEventListener('click', () => handleSolveAll(true));
     document.getElementById('btn-solve-next').addEventListener('click', handleSolveNext);
+    document.getElementById('btn-solve-stage-reroll').addEventListener('click', e => {
+      const st = Number(e.currentTarget.dataset.targetStage);
+      if (st) handleRerollStage(st);
+    });
+    document.getElementById('btn-stage-prev').addEventListener('click', handleStepBackStage);
+    document.getElementById('btn-export-s2-xlsx').addEventListener('click', () => handleExportXlsx('original'));
     document.getElementById('btn-clear-unlocked').addEventListener('click', () => handleClearFrom(1));
     document.getElementById('btn-unpin-all-s2').addEventListener('click', handleUnpinAll);
     document.getElementById('btn-unpin-all-s3').addEventListener('click', handleUnpinAll);
 
+    document.querySelectorAll('#s2-viewmode-pills .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.s2ViewMode = btn.dataset.view;
+        renderStep2Preview();
+        saveToStorage();
+      });
+    });
     document.querySelectorAll('#s2-grade-pills .pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.s2Grade = btn.dataset.grade;
@@ -2694,6 +3224,16 @@
         renderStep2Preview();
         saveToStorage();
       });
+    });
+    document.getElementById('s2-highlight-toggle').addEventListener('change', e => {
+      state.s2ShowHighlight = e.target.checked;
+      renderStep2Preview();
+      saveToStorage();
+    });
+    document.getElementById('s2-include-teachers').addEventListener('change', e => {
+      state.s2IncludeTeachers = e.target.checked;
+      renderStep2Preview();
+      saveToStorage();
     });
 
     // Step3 エクスポート & タブ & フィルタ
@@ -2712,6 +3252,15 @@
       });
     });
 
+    document.querySelectorAll('#s3-viewmode-pills .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.s3ViewMode = btn.dataset.view;
+        state.selectedSwap = null;
+        state.swapMap = null;
+        renderStep3Classes();
+        saveToStorage();
+      });
+    });
     document.querySelectorAll('#s3-grade-pills .pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.s3Grade = btn.dataset.grade;
@@ -2729,6 +3278,11 @@
         renderStep3Classes();
         saveToStorage();
       });
+    });
+    document.getElementById('s3-include-teachers').addEventListener('change', e => {
+      state.s3IncludeTeachers = e.target.checked;
+      renderStep3Classes();
+      saveToStorage();
     });
 
     document.querySelectorAll('#s3-teacher-filter-pills .pill-btn').forEach(btn => {
@@ -2783,11 +3337,16 @@
           if ([1, 2, 3].includes(ui.currentStep)) state.currentStep = ui.currentStep;
           if (ui.s1Tab) state.s1Tab = ui.s1Tab;
           if (ui.s1Grade) state.s1Grade = ui.s1Grade;
-          if (ui.s2Grade) state.s2Grade = ui.s2Grade;
+          if (ui.s2Grade) state.s2Grade = ui.s2Grade === 'all' ? 'all-asc' : ui.s2Grade;
           if (ui.s2Week) state.s2Week = ui.s2Week;
+          if (ui.s2ViewMode === 'matrix' || ui.s2ViewMode === 'cards') state.s2ViewMode = ui.s2ViewMode;
+          if (typeof ui.s2IncludeTeachers === 'boolean') state.s2IncludeTeachers = ui.s2IncludeTeachers;
+          if (typeof ui.s2ShowHighlight === 'boolean') state.s2ShowHighlight = ui.s2ShowHighlight;
           if (ui.s3Tab) state.s3Tab = ui.s3Tab;
-          if (ui.s3Grade) state.s3Grade = ui.s3Grade;
+          if (ui.s3Grade) state.s3Grade = ui.s3Grade === 'all' ? 'all-asc' : ui.s3Grade;
           if (ui.s3Week) state.s3Week = ui.s3Week;
+          if (ui.s3ViewMode === 'matrix' || ui.s3ViewMode === 'cards') state.s3ViewMode = ui.s3ViewMode;
+          if (typeof ui.s3IncludeTeachers === 'boolean') state.s3IncludeTeachers = ui.s3IncludeTeachers;
           if (Number.isFinite(ui.seed)) state.seed = ui.seed;
         }
       }

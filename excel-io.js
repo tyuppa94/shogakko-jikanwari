@@ -799,19 +799,31 @@
     var hours = {};
 
     var splitUpperSpecs = (counts[5] + counts[6]) >= 10;
+    var splitMidArt = (counts[3] + counts[4]) >= 11;
+    var splitMusic1 = (counts[3] + counts[5]) >= 15;
+    var splitMusic2 = (counts[4] + counts[6]) >= 15;
 
-    // 汎用専科（必要最小限の標準専科を用意。5・6年10組以上は理科・図工を2名体制に自動拡張）
+    // 汎用専科（必要最小限の標準専科を用意。大規模校では理科・図工・音楽を自動分担拡張）
     var specialists = [
       { id: 'spec_science', name: splitUpperSpecs ? '理科専科①' : '理科専科', roleLabel: splitUpperSpecs ? '5年理科' : '5・6年理科', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
-      { id: 'spec_music1', name: '音楽専科①', roleLabel: '3・5年音楽', musicRoom: 'music1', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
-      { id: 'spec_music2', name: '音楽専科②', roleLabel: '4・6年音楽', musicRoom: 'music2', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
-      { id: 'spec_art1', name: '図工専科①', roleLabel: '3・4年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
-      { id: 'spec_art2', name: splitUpperSpecs ? '図工専科②' : '図工専科②', roleLabel: splitUpperSpecs ? '5年図工' : '5・6年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
+      { id: 'spec_music1', name: '音楽専科①', roleLabel: splitMusic1 ? '3年音楽' : '3・5年音楽', musicRoom: 'music1', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
+      { id: 'spec_music2', name: '音楽専科②', roleLabel: splitMusic2 ? '4年音楽' : '4・6年音楽', musicRoom: 'music2', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
+      { id: 'spec_art1', name: '図工専科①', roleLabel: splitMidArt ? '3年図工' : '3・4年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
+      { id: 'spec_art2', name: '図工専科②', roleLabel: splitUpperSpecs ? '5年図工' : '5・6年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' },
       { id: 'spec_gs', name: 'GS専科', roleLabel: '5・6年GS', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' }
     ];
     if (splitUpperSpecs) {
       specialists.splice(1, 0, { id: 'spec_science2', name: '理科専科②', roleLabel: '6年理科', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
-      specialists.splice(6, 0, { id: 'spec_art3', name: '図工専科③', roleLabel: '6年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
+      specialists.push({ id: 'spec_art3', name: '図工専科③', roleLabel: '6年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
+    }
+    if (splitMidArt) {
+      specialists.push({ id: 'spec_art1b', name: '図工専科④', roleLabel: '4年図工', musicRoom: null, shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
+    }
+    if (splitMusic1) {
+      specialists.push({ id: 'spec_music1b', name: '音楽専科③', roleLabel: '5年音楽', musicRoom: 'music1', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
+    }
+    if (splitMusic2) {
+      specialists.push({ id: 'spec_music2b', name: '音楽専科④', roleLabel: '6年音楽', musicRoom: 'music2', shortTime: false, unavailable: [], unavailableLabel: {}, notes: '' });
     }
 
     for (var gr = 1; gr <= 6; gr++) {
@@ -830,7 +842,7 @@
           assignments[cid].art = 'spec_art1';
         } else if (gr === 4) {
           assignments[cid].music = 'spec_music2';
-          assignments[cid].art = 'spec_art1';
+          assignments[cid].art = splitMidArt ? 'spec_art1b' : 'spec_art1';
           if (counts[4] >= 2) {
             var pairIdx = ((c - 1) >> 1) * 2 + 1;
             var mate = Math.min(counts[4], pairIdx + 1);
@@ -839,12 +851,12 @@
           }
         } else if (gr === 5) {
           assignments[cid].science = 'spec_science';
-          assignments[cid].music = 'spec_music1';
+          assignments[cid].music = splitMusic1 ? 'spec_music1b' : 'spec_music1';
           assignments[cid].art = 'spec_art2';
           assignments[cid].gs = 'spec_gs';
         } else if (gr === 6) {
           assignments[cid].science = splitUpperSpecs ? 'spec_science2' : 'spec_science';
-          assignments[cid].music = 'spec_music2';
+          assignments[cid].music = splitMusic2 ? 'spec_music2b' : 'spec_music2';
           assignments[cid].art = splitUpperSpecs ? 'spec_art3' : 'spec_art2';
           assignments[cid].gs = 'spec_gs';
         }
@@ -1589,8 +1601,9 @@
         }
       } else if (grd2 === 2) {
         // 2年: Excelの国語7.5 + 算数5 + GS0.5 + GST0.5 -> 国語6, 国・算1, 算数5, GS1
+        // 書き出した持ち授業数Excelでは国語欄に 国語6+国・算1=7 が出力されるため 7 も換算対象外にする
         var rawJp2 = Number(row2[colMap.jp]);
-        if (!isNaN(rawJp2) && rawJp2 > 0 && rawJp2 !== 7.5 && Number.isInteger(rawJp2)) {
+        if (!isNaN(rawJp2) && rawJp2 > 0 && rawJp2 !== 7.5 && rawJp2 !== 7 && Number.isInteger(rawJp2)) {
           hObj.jp = rawJp2;
         }
       } else if (grd2 === 3) {
@@ -1915,186 +1928,558 @@
     return { kind: 'empty', text: '' };
   }
 
-  function canUseOriginalTimetableTemplate(plan) {
-    if (!ORIGINAL_TEMPLATES || !ORIGINAL_TEMPLATES.timetable) return false;
-    var maxCap = { 1: 4, 2: 5, 3: 5, 4: 6, 5: 5, 6: 5 };
-    for (var g = 1; g <= 6; g++) {
-      if ((plan.counts[g] || 0) > maxCap[g]) return false;
-      var pArr = plan.periods[g] || DEFAULT_PERIODS[g];
-      if (pArr[0] > 5) return false; // 月曜6校時以上は不可
-      for (var d = 1; d < 5; d++) {
-        if (pArr[d] > 6) return false;
-      }
-    }
-    if ((plan.specialists || []).length > 14) return false;
-    return true;
-  }
+  // =========================================================================
+  // 6.5 OOXML スタイルビルダー & 令和8年時間割一覧書式シート生成
+  // =========================================================================
+  function createStyleBuilder() {
+    var fonts = [];
+    var fontMap = {};
+    var fills = [{ type: 'none' }, { type: 'gray125' }];
+    var fillMap = { 'none': 0, 'gray125': 1 };
+    var borders = [{ left: null, right: null, top: null, bottom: null }];
+    var borderMap = { 'none': 0 };
+    var cellXfs = [];
+    var xfMap = {};
 
-  function exportOriginalTimetableXlsx(rawPlan) {
-    var plan = normalizePlan(rawPlan);
-    if (!canUseOriginalTimetableTemplate(plan)) {
-      var fb = exportStandardTimetableXlsx(plan);
+    function regFont(name, size, bold, italic, colorRgb) {
+      var nm = name || 'ＭＳ Ｐゴシック';
+      var sz = size || 11;
+      var b = !!bold;
+      var it = !!italic;
+      var col = colorRgb || 'FF000000';
+      var key = nm + '|' + sz + '|' + (b ? 1 : 0) + '|' + (it ? 1 : 0) + '|' + col;
+      if (fontMap[key] !== undefined) return fontMap[key];
+      var id = fonts.length;
+      fonts.push({ name: nm, size: sz, bold: b, italic: it, color: col });
+      fontMap[key] = id;
+      return id;
+    }
+
+    function regFill(rgb) {
+      if (!rgb || rgb === 'none') return 0;
+      var key = String(rgb).toUpperCase();
+      if (fillMap[key] !== undefined) return fillMap[key];
+      var id = fills.length;
+      fills.push({ type: 'solid', rgb: key });
+      fillMap[key] = id;
+      return id;
+    }
+
+    function normSide(s) {
+      if (!s || s === 'none') return null;
+      if (typeof s === 'string') {
+        return {
+          style: s,
+          rgb: s === 'dotted' ? 'FF64748B' : 'FF000000'
+        };
+      }
       return {
-        blobBytes: fb.blobBytes,
-        filename: (plan.meta.year || 'R8') + '_時間割一覧_標準形式.xlsx',
-        usedFallback: true,
-        message: '学級数（上限[4,5,5,6,5,5]）または専科数（上限14名）が学校原本シート容量を超えているため、標準4シート形式で出力しました。'
+        style: s.style || 'thin',
+        rgb: (s.rgb || (s.style === 'dotted' ? 'FF64748B' : 'FF000000')).toUpperCase()
       };
     }
 
-    var updates = {};
-    var mergeRemove = {};
-    var mergeAdd = [];
+    function sideKey(sd) {
+      return sd ? (sd.style + ':' + sd.rgb) : '';
+    }
 
-    function setMergedPair(col, r1, r2, valA, valB, isTeacherRow, kindA, kindB) {
-      var pairRef = col + r1 + ':' + col + r2;
-      if (valA === valB) {
-        mergeAdd.push(pairRef);
-        updates[col + r1] = valA;
-        updates[col + r2] = '';
-      } else {
-        mergeRemove[pairRef] = true;
-        if (isTeacherRow) {
-          var outA = valA ? (kindA === 'class' || kindA === 'extra' ? ('A' + valA) : valA) : '';
-          var outB = valB ? (kindB === 'class' || kindB === 'extra' ? ('B' + valB) : valB) : '';
-          updates[col + r1] = outA;
-          updates[col + r2] = outB;
+    function regBorder(bObj) {
+      bObj = bObj || {};
+      var l = normSide(bObj.left);
+      var r = normSide(bObj.right);
+      var t = normSide(bObj.top);
+      var bt = normSide(bObj.bottom);
+      if (!l && !r && !t && !bt) return 0;
+      var key = sideKey(l) + '|' + sideKey(r) + '|' + sideKey(t) + '|' + sideKey(bt);
+      if (borderMap[key] !== undefined) return borderMap[key];
+      var id = borders.length;
+      borders.push({ left: l, right: r, top: t, bottom: bt });
+      borderMap[key] = id;
+      return id;
+    }
+
+    function getStyle(opts) {
+      opts = opts || {};
+      var fId = regFont(opts.fontName, opts.fontSize, opts.bold, opts.italic, opts.color);
+      var flId = regFill(opts.fill);
+      var bdId = regBorder(opts.border);
+      var numFmtId = opts.numFmtId || 0;
+      var hAlign = opts.hAlign || 'center';
+      var vAlign = opts.vAlign || 'center';
+      var wrapText = !!opts.wrapText;
+      var shrinkToFit = !!opts.shrinkToFit;
+      var key = [fId, flId, bdId, numFmtId, hAlign, vAlign, wrapText ? 1 : 0, shrinkToFit ? 1 : 0].join('|');
+      if (xfMap[key] !== undefined) return xfMap[key];
+      var id = cellXfs.length;
+      cellXfs.push({
+        fontId: fId,
+        fillId: flId,
+        borderId: bdId,
+        numFmtId: numFmtId,
+        hAlign: hAlign,
+        vAlign: vAlign,
+        wrapText: wrapText,
+        shrinkToFit: shrinkToFit
+      });
+      xfMap[key] = id;
+      return id;
+    }
+
+    // 既定スタイル 0 を最初に登録
+    getStyle({ fontName: 'ＭＳ Ｐゴシック', fontSize: 11, hAlign: 'left', vAlign: 'center' });
+
+    function sideXml(tag, sd) {
+      if (!sd) return '<' + tag + '/>';
+      return '<' + tag + ' style="' + sd.style + '"><color rgb="' + sd.rgb + '"/></' + tag + '>';
+    }
+
+    function toXml() {
+      var fXml = '<fonts count="' + fonts.length + '">';
+      for (var i = 0; i < fonts.length; i++) {
+        var f = fonts[i];
+        fXml += '<font>' +
+          (f.bold ? '<b/>' : '') +
+          (f.italic ? '<i/>' : '') +
+          '<sz val="' + f.size + '"/>' +
+          '<color rgb="' + f.color + '"/>' +
+          '<name val="' + escapeXml(f.name) + '"/>' +
+          '</font>';
+      }
+      fXml += '</fonts>';
+
+      var flXml = '<fills count="' + fills.length + '">';
+      for (var j = 0; j < fills.length; j++) {
+        var fl = fills[j];
+        if (fl.type === 'none' || fl.type === 'gray125') {
+          flXml += '<fill><patternFill patternType="' + fl.type + '"/></fill>';
         } else {
-          updates[col + r1] = valA;
-          updates[col + r2] = valB;
+          flXml += '<fill><patternFill patternType="solid"><fgColor rgb="' + fl.rgb + '"/></patternFill></fill>';
         }
+      }
+      flXml += '</fills>';
+
+      var bXml = '<borders count="' + borders.length + '">';
+      for (var k = 0; k < borders.length; k++) {
+        var b = borders[k];
+        bXml += '<border>' +
+          sideXml('left', b.left) +
+          sideXml('right', b.right) +
+          sideXml('top', b.top) +
+          sideXml('bottom', b.bottom) +
+          '<diagonal/></border>';
+      }
+      bXml += '</borders>';
+
+      var xXml = '<cellXfs count="' + cellXfs.length + '">';
+      for (var m = 0; m < cellXfs.length; m++) {
+        var x = cellXfs[m];
+        xXml += '<xf numFmtId="' + x.numFmtId + '" fontId="' + x.fontId + '" fillId="' + x.fillId + '" borderId="' + x.borderId + '" xfId="0"' +
+          ' applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"' +
+          (x.numFmtId > 0 ? ' applyNumberFormat="1"' : '') + '>' +
+          '<alignment horizontal="' + x.hAlign + '" vertical="' + x.vAlign + '"' +
+          (x.wrapText ? ' wrapText="1"' : '') +
+          (x.shrinkToFit ? ' shrinkToFit="1"' : '') + '/>' +
+          '</xf>';
+      }
+      xXml += '</cellXfs>';
+
+      return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        fXml + flXml + bXml +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+        xXml +
+        '</styleSheet>';
+    }
+
+    return {
+      getStyle: getStyle,
+      toXml: toXml
+    };
+  }
+
+  function buildStyledSheetXml(opts) {
+    var rows = opts.rows || [];
+    var colWidths = opts.colWidths || [];
+    var merges = expandMergeCellsSet(opts.merges || []);
+
+    var sheetPrXml = opts.fitToPage
+      ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+      : '';
+
+    var sheetViewsXml = opts.freezePane
+      ? ('<sheetViews><sheetView tabSelected="' + (opts.tabSelected ? '1' : '0') + '" zoomScale="' + (opts.zoomScale || 100) + '" workbookViewId="0">' +
+        '<pane xSplit="' + (opts.freezePane.xSplit || 0) + '" ySplit="' + (opts.freezePane.ySplit || 0) + '" topLeftCell="' + opts.freezePane.topLeftCell + '" activePane="bottomRight" state="frozen"/>' +
+        '</sheetView></sheetViews>')
+      : ('<sheetViews><sheetView tabSelected="' + (opts.tabSelected ? '1' : '0') + '" zoomScale="' + (opts.zoomScale || 100) + '" workbookViewId="0"/></sheetViews>');
+
+    var colsXml = '<cols>';
+    for (var i = 0; i < colWidths.length; i++) {
+      colsXml += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + colWidths[i] + '" customWidth="1"/>';
+    }
+    colsXml += '</cols>';
+
+    var sheetDataXml = '<sheetData>';
+    for (var r = 0; r < rows.length; r++) {
+      var rObj = rows[r];
+      var rNum = rObj.rNum || (r + 1);
+      var ht = rObj.ht ? (' ht="' + rObj.ht + '" customHeight="1"') : '';
+      sheetDataXml += '<row r="' + rNum + '"' + ht + '>';
+      var cellMap = rObj.cellMap || {};
+      var colIndices = Object.keys(cellMap).map(Number).sort(function (a, b) { return a - b; });
+      for (var ci = 0; ci < colIndices.length; ci++) {
+        var colIdx = colIndices[ci];
+        var cell = cellMap[colIdx];
+        if (!cell) continue;
+        sheetDataXml += buildCellXml(indexToCol(colIdx) + rNum, String(cell.s || 0), cell.v);
+      }
+      sheetDataXml += '</row>';
+    }
+    sheetDataXml += '</sheetData>';
+
+    var mergeXml = merges.length > 0
+      ? ('<mergeCells count="' + merges.length + '">' +
+        merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') +
+        '</mergeCells>')
+      : '';
+
+    var marginsXml = '<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.25" footer="0.25"/>';
+    var pageSetupXml = opts.fitToPage
+      ? '<pageSetup paperSize="' + (opts.paperSize || 8) + '" orientation="landscape" fitToWidth="1" fitToHeight="1"/>'
+      : '<pageSetup paperSize="' + (opts.paperSize || 9) + '" orientation="landscape"/>';
+
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      sheetPrXml + sheetViewsXml + colsXml + sheetDataXml + mergeXml + marginsXml + pageSetupXml +
+      '</worksheet>';
+  }
+
+  function buildR8FormatTimetableSheet(plan, sb) {
+    var maxPeriodsPerDay = [5, 6, 6, 6, 6];
+    for (var g = 1; g <= 6; g++) {
+      if ((plan.counts[g] || 0) === 0) continue;
+      for (var d = 0; d < 5; d++) {
+        var pv = (plan.periods[g] && plan.periods[g][d]) || 5;
+        if (pv > maxPeriodsPerDay[d]) maxPeriodsPerDay[d] = pv;
       }
     }
 
-    // ヘッダ R1
-    var todaySerial = excelSerialToday();
-    updates['B1'] = todaySerial;
-    updates['G1'] = (plan.meta.year || '令和8年度') +
+    var slotCols = [];
+    for (var d0 = 0; d0 < 5; d0++) {
+      var pMax0 = maxPeriodsPerDay[d0];
+      for (var p0 = 1; p0 <= pMax0; p0++) {
+        slotCols.push({
+          day: d0,
+          period: p0,
+          colIdx: 1 + slotCols.length,
+          isFirstSlot: slotCols.length === 0,
+          isDayStart: p0 === 1,
+          isDayEnd: p0 === pMax0
+        });
+      }
+    }
+    var lastSlotColIdx = slotCols.length;
+    var spacerColIdx = lastSlotColIdx + 1;
+
+    var summaryDefs = [
+      { key: 'jp', label: '国語' },
+      { key: 'writing', label: '書写' },
+      { key: 'social_life', label: '社・生' },
+      { key: 'math', label: '算数' },
+      { key: 'science', label: '理科' },
+      { key: 'music', label: '音楽' },
+      { key: 'art', label: '図工' },
+      { key: 'home', label: '家庭' },
+      { key: 'pe', label: '体育' },
+      { key: 'circle', label: '○' },
+      { key: 'gs', label: 'GS' },
+      { key: 'club', label: 'ク/委' },
+      { key: 'total', label: '計' }
+    ];
+    var sumStartIdx = spacerColIdx + 1;
+    var sumEndIdx = sumStartIdx + summaryDefs.length - 1;
+
+    var rows = [];
+    var merges = [];
+
+    function pushRow(ht) {
+      var rNum = rows.length + 1;
+      var obj = { rNum: rNum, ht: ht, cellMap: {} };
+      rows.push(obj);
+      return obj;
+    }
+
+    function setCell(rowObj, colIdx, val, styleId) {
+      rowObj.cellMap[colIdx] = { v: val, s: styleId };
+    }
+
+    function slotVBorder(sc) {
+      return {
+        left: sc.isFirstSlot ? 'double' : (sc.isDayStart ? 'thick' : 'thin'),
+        right: sc.isDayEnd ? 'thick' : 'thin'
+      };
+    }
+
+    function sumVBorder(si) {
+      return {
+        left: si === 0 ? 'thick' : 'thin',
+        right: si === summaryDefs.length - 1 ? 'thick' : 'thin'
+      };
+    }
+
+    // --- Row 1: 日付 & タイトル ---
+    var r1Hdr = pushRow(47.25);
+    var dateStyleL = sb.getStyle({ fontSize: 16, fill: 'FFFDE9D9', hAlign: 'center', border: { left: 'thin', top: 'thin', bottom: 'thin' }, numFmtId: 14 });
+    var dateStyleR = sb.getStyle({ fontSize: 16, fill: 'FFFDE9D9', hAlign: 'center', border: { right: 'thin', top: 'thin', bottom: 'thin' }, numFmtId: 14 });
+    setCell(r1Hdr, 1, excelSerialToday(), dateStyleL);
+    setCell(r1Hdr, 2, '', dateStyleR);
+    merges.push('B1:C1');
+
+    var sakuseiStyle = sb.getStyle({ fontSize: 16, fill: 'FFFDE9D9', hAlign: 'center', border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } });
+    setCell(r1Hdr, 3, '作成', sakuseiStyle);
+
+    var titleStartColIdx = 1 + maxPeriodsPerDay[0];
+    var titleText = (plan.meta.year || '令和8年度') +
       (plan.meta.school ? (' ' + plan.meta.school) : '') +
-      '　時間割一覧　　　　　○は道徳、総合・潤い、学活を入れる';
-    updates['Y1'] = todaySerial;
+      '　時間割一覧　　　　○は道徳、総合・潤い、学活を入れる';
+    var titleStyle = sb.getStyle({ fontSize: 26, bold: true, hAlign: 'left', shrinkToFit: true });
+    setCell(r1Hdr, titleStartColIdx, titleText, titleStyle);
+    if (lastSlotColIdx > titleStartColIdx) {
+      merges.push(indexToCol(titleStartColIdx) + '1:' + indexToCol(lastSlotColIdx) + '1');
+    }
 
-    // 1年 (R4..R7) & 2年 (R8..R12)
-    var singleRowBases = { 1: 4, 2: 8 };
-    var singleCaps = { 1: 4, 2: 5 };
-    for (var sg = 1; sg <= 2; sg++) {
-      for (var sc = 1; sc <= singleCaps[sg]; sc++) {
-        var rSingle = singleRowBases[sg] + (sc - 1);
-        if (sc > plan.counts[sg]) {
-          updates['A' + rSingle] = '';
-          for (var d0 = 0; d0 < 5; d0++) {
-            var pMax0 = d0 === 0 ? 5 : 6;
-            for (var p0 = 1; p0 <= pMax0; p0++) {
-              updates[getTimetableSlotCol(d0, p0) + rSingle] = '';
-            }
+    // --- Row 2: 曜日ヘッダー ---
+    var r2Hdr = pushRow(26);
+    var r3Hdr = pushRow(22);
+
+    setCell(r2Hdr, 0, '学級 / 教員', sb.getStyle({
+      fontSize: 15, bold: true, fill: 'FFF1F5F9', hAlign: 'center', wrapText: true,
+      border: { left: 'thick', right: 'double', top: 'thick' }
+    }));
+    setCell(r3Hdr, 0, '', sb.getStyle({
+      fontSize: 15, bold: true, fill: 'FFF1F5F9', hAlign: 'center',
+      border: { left: 'thick', right: 'double', bottom: 'thick' }
+    }));
+    merges.push('A2:A3');
+
+    var DAY_FILLS = ['FFFFC000', 'FFFFFF00', 'FF92D050', 'FF00B050', 'FF00B0F0'];
+    var DAY_NAMES = ['月曜日', '火曜日', '水曜日', '木曜日', '金曜日'];
+    var ptrCol = 1;
+    for (var d1 = 0; d1 < 5; d1++) {
+      var span = maxPeriodsPerDay[d1];
+      for (var p1 = 0; p1 < span; p1++) {
+        var cIdx = ptrCol + p1;
+        var isFirstCol = cIdx === 1;
+        var isDayStart = p1 === 0;
+        var isDayEnd = p1 === span - 1;
+        var stDay = sb.getStyle({
+          fontSize: 16, bold: true, fill: DAY_FILLS[d1], hAlign: 'center',
+          border: {
+            left: isFirstCol ? 'double' : (isDayStart ? 'thick' : null),
+            right: isDayEnd ? 'thick' : null,
+            top: 'thick',
+            bottom: 'thin'
           }
-          continue;
+        });
+        setCell(r2Hdr, cIdx, p1 === 0 ? DAY_NAMES[d1] : '', stDay);
+      }
+      if (span > 1) {
+        merges.push(indexToCol(ptrCol) + '2:' + indexToCol(ptrCol + span - 1) + '2');
+      }
+      ptrCol += span;
+    }
+
+    // 右側集計ヘッダー Row 2 & Row 3
+    for (var si0 = 0; si0 < summaryDefs.length; si0++) {
+      var sColIdx0 = sumStartIdx + si0;
+      setCell(r2Hdr, sColIdx0, si0 === 0 ? '週平均時数確認（時間）' : '', sb.getStyle({
+        fontSize: 11, bold: true, fill: 'FFE6F4EA', hAlign: 'center',
+        border: {
+          left: si0 === 0 ? 'thick' : null,
+          right: si0 === summaryDefs.length - 1 ? 'thick' : null,
+          top: 'thick',
+          bottom: 'thin'
         }
-        var cidSingle = sg + '-' + sc;
-        updates['A' + rSingle] = sg + '年' + sc + '組';
-        for (var d1 = 0; d1 < 5; d1++) {
-          var pMax1 = d1 === 0 ? 5 : 6;
-          for (var p1 = 1; p1 <= pMax1; p1++) {
-            var col1 = getTimetableSlotCol(d1, p1);
-            if (p1 > plan.periods[sg][d1]) {
-              updates[col1 + rSingle] = '';
-              continue;
-            }
-            var slA = plan.timetable[cidSingle].A[d1][p1];
-            var slB = plan.timetable[cidSingle].B[d1][p1];
-            var txtA = slA ? getSubjectDisplayName(slA.subject, sg, 'A') : '';
-            var txtB = slB ? getSubjectDisplayName(slB.subject, sg, 'B') : '';
-            updates[col1 + rSingle] = (txtA === txtB) ? txtA : (txtA && txtB ? (txtA + '/' + txtB) : (txtA || txtB));
-          }
+      }));
+      setCell(r3Hdr, sColIdx0, summaryDefs[si0].label, sb.getStyle({
+        fontSize: 11, bold: true, fill: 'FFE6F4EA', hAlign: 'center', shrinkToFit: true,
+        border: {
+          left: si0 === 0 ? 'thick' : 'thin',
+          right: si0 === summaryDefs.length - 1 ? 'thick' : 'thin',
+          top: 'thin',
+          bottom: 'thick'
         }
+      }));
+    }
+    merges.push(indexToCol(sumStartIdx) + '2:' + indexToCol(sumEndIdx) + '2');
+
+    // Row 3: 校時ヘッダー
+    for (var sc0 = 0; sc0 < slotCols.length; sc0++) {
+      var scItem = slotCols[sc0];
+      var vb0 = slotVBorder(scItem);
+      setCell(r3Hdr, scItem.colIdx, toZenkakuNum(scItem.period) + '校時', sb.getStyle({
+        fontSize: 15, bold: true, fill: 'FFF8FAFC', hAlign: 'center', shrinkToFit: true,
+        border: { left: vb0.left, right: vb0.right, top: 'thin', bottom: 'thick' }
+      }));
+    }
+
+    var CLASS_A_FILLS = ['FFFF9999', 'FFFFFF99', 'FFA9E08E', 'FF80D4FF', 'FFFFB3FF', 'FFFFCC66'];
+    var SPEC_FILLS = ['FFCCFF99', 'FFB3E5FC', 'FFF8BBD0', 'FFFFF9C4', 'FFE1BEE7', 'FFFFE0B2', 'FFB2DFDB', 'FFFFCDD2', 'FFCFD8DC'];
+
+    function writeTwoRowPairCell(rowA, rowB, colIdx, vBorder, topB, botB, valA, valB, opts) {
+      opts = opts || {};
+      var colLetter = indexToCol(colIdx);
+      var fillA = opts.fillA || 'FFFFFFFF';
+      var fillB = opts.fillB || fillA;
+      var colorA = opts.colorA || 'FF000000';
+      var colorB = opts.colorB || colorA;
+      var bold = !!opts.bold;
+      var allowMerge = opts.forceSplit ? false : (valA === valB);
+
+      if (allowMerge) {
+        setCell(rowA, colIdx, valA, sb.getStyle({
+          fontSize: opts.mergedFontSize || 22,
+          bold: bold,
+          color: colorA,
+          fill: fillA,
+          hAlign: 'center',
+          shrinkToFit: true,
+          wrapText: !!opts.wrapText,
+          border: { left: vBorder.left, right: vBorder.right, top: topB, bottom: null }
+        }));
+        setCell(rowB, colIdx, '', sb.getStyle({
+          fontSize: opts.mergedFontSize || 22,
+          bold: bold,
+          color: colorA,
+          fill: fillA,
+          hAlign: 'center',
+          shrinkToFit: true,
+          wrapText: !!opts.wrapText,
+          border: { left: vBorder.left, right: vBorder.right, top: null, bottom: botB }
+        }));
+        merges.push(colLetter + rowA.rNum + ':' + colLetter + rowB.rNum);
+      } else {
+        setCell(rowA, colIdx, valA, sb.getStyle({
+          fontSize: opts.splitFontSize || 16,
+          bold: bold,
+          color: colorA,
+          fill: fillA,
+          hAlign: 'center',
+          shrinkToFit: true,
+          border: { left: vBorder.left, right: vBorder.right, top: topB, bottom: 'dotted' }
+        }));
+        setCell(rowB, colIdx, valB, sb.getStyle({
+          fontSize: opts.splitFontSize || 16,
+          bold: bold,
+          color: colorB,
+          fill: fillB,
+          hAlign: 'center',
+          shrinkToFit: true,
+          border: { left: vBorder.left, right: vBorder.right, top: 'dotted', bottom: botB }
+        }));
       }
     }
 
-    // 3〜6年 (R13-14 .. R53-54)
-    var pairRowBases = { 3: 13, 4: 23, 5: 35, 6: 45 };
-    var pairCaps = { 3: 5, 4: 6, 5: 5, 6: 5 };
-    var summaryCols = ['AF', 'AG', 'AH', 'AI', 'AJ', 'AK', 'AL', 'AM', 'AN', 'AO'];
+    // --- 1〜6年 学級ブロック ---
+    for (var gr = 1; gr <= 6; gr++) {
+      var nCls = plan.counts[gr] || 0;
+      if (nCls <= 0) continue;
 
-    for (var pg = 3; pg <= 6; pg++) {
-      for (var pc = 1; pc <= pairCaps[pg]; pc++) {
-        var r1 = pairRowBases[pg] + (pc - 1) * 2;
-        var r2 = r1 + 1;
-        if (pc > plan.counts[pg]) {
-          updates['A' + r1] = '';
-          updates['A' + r2] = '';
-          for (var dp0 = 0; dp0 < 5; dp0++) {
-            var pm0 = dp0 === 0 ? 5 : 6;
-            for (var pp0 = 1; pp0 <= pm0; pp0++) {
-              setMergedPair(getTimetableSlotCol(dp0, pp0), r1, r2, '', '', false);
-            }
-          }
-          if (pg >= 5) {
-            for (var sc0 = 0; sc0 < summaryCols.length; sc0++) {
-              updates[summaryCols[sc0] + r1] = '';
-              updates[summaryCols[sc0] + r2] = '';
-            }
-          }
-          continue;
-        }
+      for (var cl = 1; cl <= nCls; cl++) {
+        var rA = pushRow(18.75);
+        var rB = pushRow(18.75);
+        var topB = (cl === 1) ? 'thick' : 'medium';
+        var botB = (cl === nCls) ? 'thick' : 'medium';
+        var cid = gr + '-' + cl;
+        var badge = buildClassHomeroomBadge(plan, gr, cl);
+        var colAFill = gr >= 4 ? CLASS_A_FILLS[(cl - 1) % CLASS_A_FILLS.length] : 'FFF8FAFC';
 
-        var cidPair = pg + '-' + pc;
-        var badge = buildClassHomeroomBadge(plan, pg, pc);
-        updates['A' + r1] = pg + '年' + pc + '組' + badge;
-        updates['A' + r2] = '';
+        writeTwoRowPairCell(rA, rB, 0, { left: 'thick', right: 'double' }, topB, botB, gr + '年' + cl + '組' + badge, gr + '年' + cl + '組' + badge, {
+          mergedFontSize: 22,
+          bold: true,
+          fillA: colAFill,
+          wrapText: true
+        });
 
         var subCountA = {};
         var subCountB = {};
-        for (var dp1 = 0; dp1 < 5; dp1++) {
-          var pm1 = dp1 === 0 ? 5 : 6;
-          for (var pp1 = 1; pp1 <= pm1; pp1++) {
-            var colP = getTimetableSlotCol(dp1, pp1);
-            if (pp1 > plan.periods[pg][dp1]) {
-              setMergedPair(colP, r1, r2, '', '', false);
-              continue;
-            }
-            var sA = plan.timetable[cidPair].A[dp1][pp1];
-            var sB = plan.timetable[cidPair].B[dp1][pp1];
-            var tA = sA ? getSubjectDisplayName(sA.subject, pg, 'A') : '';
-            var tB = sB ? getSubjectDisplayName(sB.subject, pg, 'B') : '';
-            if (sA) subCountA[sA.subject] = (subCountA[sA.subject] || 0) + 1;
-            if (sB) subCountB[sB.subject] = (subCountB[sB.subject] || 0) + 1;
-            setMergedPair(colP, r1, r2, tA, tB, false);
+        var totalA = 0;
+        var totalB = 0;
+
+        for (var sci = 0; sci < slotCols.length; sci++) {
+          var sc = slotCols[sci];
+          var vb = slotVBorder(sc);
+          var gMaxP = (plan.periods[gr] && plan.periods[gr][sc.day]) || 5;
+          if (sc.period > gMaxP) {
+            writeTwoRowPairCell(rA, rB, sc.colIdx, vb, topB, botB, '', '', {
+              mergedFontSize: 20,
+              fillA: 'FFBFBFBF'
+            });
+            continue;
           }
+          var sA = plan.timetable[cid] && plan.timetable[cid].A && plan.timetable[cid].A[sc.day] && plan.timetable[cid].A[sc.day][sc.period];
+          var sB = plan.timetable[cid] && plan.timetable[cid].B && plan.timetable[cid].B[sc.day] && plan.timetable[cid].B[sc.day][sc.period];
+          var tA = sA ? getSubjectDisplayName(sA.subject, gr, 'A') : '';
+          var tB = sB ? getSubjectDisplayName(sB.subject, gr, 'B') : '';
+          if (sA && sA.subject) {
+            subCountA[sA.subject] = (subCountA[sA.subject] || 0) + 1;
+            totalA++;
+          }
+          if (sB && sB.subject) {
+            subCountB[sB.subject] = (subCountB[sB.subject] || 0) + 1;
+            totalB++;
+          }
+          var fillSlotA = (sA && sA.subject === 'ethics') ? 'FFE5E7EB' : 'FFFFFFFF';
+          var fillSlotB = (sB && sB.subject === 'ethics') ? 'FFE5E7EB' : 'FFFFFFFF';
+          writeTwoRowPairCell(rA, rB, sc.colIdx, vb, topB, botB, tA, tB, {
+            mergedFontSize: 22,
+            splitFontSize: 16,
+            fillA: fillSlotA,
+            fillB: fillSlotB
+          });
         }
 
-        // 5・6年 右側集計列 AF..AO (国語,書写,社会,算数,理科,図工,家庭科,体育,○,GS)
-        if (pg >= 5) {
-          var avgSub = function (sub) {
-            return ((subCountA[sub] || 0) + (subCountB[sub] || 0)) / 2;
-          };
-          var circleCount = avgSub('ethics') + avgSub('activity') + avgSub('integrated');
-          var sumVals = [
-            avgSub('jp'),
-            avgSub('writing'),
-            avgSub('social'),
-            avgSub('math'),
-            avgSub('science'),
-            avgSub('art'),
-            avgSub('home'),
-            avgSub('pe'),
-            circleCount,
-            avgSub('gs')
-          ];
-          for (var sci = 0; sci < summaryCols.length; sci++) {
-            var sCol = summaryCols[sci];
-            mergeAdd.push(sCol + r1 + ':' + sCol + r2);
-            updates[sCol + r1] = sumVals[sci];
-            updates[sCol + r2] = '';
-          }
+        // 右側集計列
+        var avgSub = function (sub) {
+          return ((subCountA[sub] || 0) + (subCountB[sub] || 0)) / 2;
+        };
+        var sumVals = [
+          roundHalf(avgSub('jp') + avgSub('jp_math')),
+          roundHalf(avgSub('writing')),
+          roundHalf(avgSub('social') + avgSub('life')),
+          roundHalf(avgSub('math')),
+          roundHalf(avgSub('science')),
+          roundHalf(avgSub('music')),
+          roundHalf(avgSub('art')),
+          roundHalf(avgSub('home')),
+          roundHalf(avgSub('pe')),
+          roundHalf(avgSub('ethics') + avgSub('activity') + avgSub('integrated')),
+          roundHalf(avgSub('gs')),
+          roundHalf(avgSub('club')),
+          roundHalf((totalA + totalB) / 2)
+        ];
+        for (var si1 = 0; si1 < summaryDefs.length; si1++) {
+          var isTotalCol = si1 === summaryDefs.length - 1;
+          var sVal = isTotalCol ? sumVals[si1] : (sumVals[si1] > 0 ? sumVals[si1] : '');
+          writeTwoRowPairCell(rA, rB, sumStartIdx + si1, sumVBorder(si1), topB, botB, sVal, sVal, {
+            mergedFontSize: 13,
+            bold: isTotalCol,
+            fillA: isTotalCol ? 'FFF1F5F9' : 'FFFFFFFF'
+          });
         }
       }
     }
 
-    // 特支（たけのこ） R55-56
-    updates['A55'] = plan.hasSpecialNeeds ? 'たけのこ' : '';
-    updates['A56'] = '';
-    var tokushiTeacherId = null;
+    // --- たけのこ（特支） ---
     if (plan.hasSpecialNeeds) {
+      var tokA = pushRow(20);
+      var tokB = pushRow(20);
+      writeTwoRowPairCell(tokA, tokB, 0, { left: 'thick', right: 'double' }, 'thick', 'thick', 'たけのこ', 'たけのこ', {
+        mergedFontSize: 22,
+        bold: true,
+        fillA: 'FFF1F5F9'
+      });
+
+      var tokushiTeacherId = null;
       for (var ts = 0; ts < plan.specialists.length; ts++) {
         if ((plan.specialists[ts].roleLabel || '').indexOf('特支') >= 0) {
           tokushiTeacherId = plan.specialists[ts].id;
@@ -2109,200 +2494,155 @@
           }
         }
       }
-    }
-    for (var dt = 0; dt < 5; dt++) {
-      var pmt = dt === 0 ? 5 : 6;
-      for (var pt = 1; pt <= pmt; pt++) {
-        var colT = getTimetableSlotCol(dt, pt);
+
+      for (var sciT = 0; sciT < slotCols.length; sciT++) {
+        var scT = slotCols[sciT];
+        var vbT = slotVBorder(scT);
         var valTA = '';
         var valTB = '';
-        if (plan.hasSpecialNeeds) {
-          if (dt === 3 && pt === 6) {
-            valTA = 'クラブ';
-            valTB = '委員会';
-          } else if (tokushiTeacherId) {
-            for (var exi = 0; exi < plan.extraSlots.length; exi++) {
-              var exS = plan.extraSlots[exi];
-              if (exS.teacherId === tokushiTeacherId && exS.day === dt && exS.period === pt) {
-                if (exS.week === 'A') valTA = '音楽';
-                if (exS.week === 'B') valTB = '音楽';
-              }
+        if (scT.day === 3 && scT.period === 6) {
+          valTA = 'クラブ';
+          valTB = '委員会';
+        } else if (tokushiTeacherId) {
+          for (var exi = 0; exi < plan.extraSlots.length; exi++) {
+            var exS = plan.extraSlots[exi];
+            if (exS.teacherId === tokushiTeacherId && exS.day === scT.day && exS.period === scT.period) {
+              if (exS.week === 'A' || exS.week === 'AB') valTA = '音楽';
+              if (exS.week === 'B' || exS.week === 'AB') valTB = '音楽';
             }
           }
         }
-        setMergedPair(colT, 55, 56, valTA, valTB, false);
+        writeTwoRowPairCell(tokA, tokB, scT.colIdx, vbT, 'thick', 'thick', valTA, valTB, {
+          mergedFontSize: 20,
+          splitFontSize: 15
+        });
       }
     }
 
-    // 5・6年担任行 R58-77
-    var hrBaseRows = { 5: 58, 6: 68 };
-    for (var hg = 5; hg <= 6; hg++) {
-      for (var hc = 1; hc <= 5; hc++) {
-        var hr1 = hrBaseRows[hg] + (hc - 1) * 2;
-        var hr2 = hr1 + 1;
-        if (hc > plan.counts[hg]) {
-          updates['A' + hr1] = '';
-          updates['A' + hr2] = '';
-          for (var dh0 = 0; dh0 < 5; dh0++) {
-            var phm0 = dh0 === 0 ? 5 : 6;
-            for (var ph0 = 1; ph0 <= phm0; ph0++) {
-              setMergedPair(getTimetableSlotCol(dh0, ph0), hr1, hr2, '', '', true);
-            }
-          }
-          continue;
-        }
-        var hid = hg + '-' + hc;
-        updates['A' + hr1] = hg + '年' + hc + '組';
-        updates['A' + hr2] = '';
-        for (var dh = 0; dh < 5; dh++) {
-          var phm = dh === 0 ? 5 : 6;
-          for (var ph = 1; ph <= phm; ph++) {
-            var colH = getTimetableSlotCol(dh, ph);
-            var resA = findTeacherSlotInPlan(plan, hid, 'A', dh, ph, true);
-            var resB = findTeacherSlotInPlan(plan, hid, 'B', dh, ph, true);
-            setMergedPair(colH, hr1, hr2, resA.text, resB.text, true, resA.kind, resB.kind);
-          }
-        }
+    function pushSectionDivider(label) {
+      var rSep = pushRow(20);
+      setCell(rSep, 0, label, sb.getStyle({
+        fontSize: 12, bold: true, color: 'FF1E293B', fill: 'FFD9D9D9', hAlign: 'center',
+        border: { left: 'thick', right: 'double', top: 'thick', bottom: 'thick' }
+      }));
+      for (var scS = 0; scS < slotCols.length; scS++) {
+        var vbS = slotVBorder(slotCols[scS]);
+        setCell(rSep, slotCols[scS].colIdx, '', sb.getStyle({
+          fontSize: 11, fill: 'FFD9D9D9',
+          border: { left: vbS.left, right: vbS.right, top: 'thick', bottom: 'thick' }
+        }));
       }
     }
 
-    // 専科行 R79-96 (最大9名) + R98-107 (10〜14名目)
-    var specRowPairs = [
-      [79, 80], [81, 82], [83, 84], [85, 86], [87, 88],
-      [89, 90], [91, 92], [93, 94], [95, 96],
-      [98, 99], [100, 101], [102, 103], [104, 105], [106, 107]
-    ];
-    for (var spIdx = 0; spIdx < specRowPairs.length; spIdx++) {
-      var sr1 = specRowPairs[spIdx][0];
-      var sr2 = specRowPairs[spIdx][1];
-      var spec = plan.specialists[spIdx];
-      if (!spec) {
-        updates['A' + sr1] = '';
-        updates['A' + sr2] = '';
-        for (var ds0 = 0; ds0 < 5; ds0++) {
-          var psm0 = ds0 === 0 ? 5 : 6;
-          for (var ps0 = 1; ps0 <= psm0; ps0++) {
-            setMergedPair(getTimetableSlotCol(ds0, ps0), sr1, sr2, '', '', true);
-          }
-        }
-        continue;
-      }
-      updates['A' + sr1] = spec.roleLabel || spec.name;
-      var dispName = spec.name;
-      if (spec.shortTime && dispName.indexOf('時短') < 0) {
-        dispName = dispName + '　時短';
-      }
-      updates['A' + sr2] = dispName;
+    // --- 5・6年担任行 ---
+    var has56 = (plan.counts[5] || 0) > 0 || (plan.counts[6] || 0) > 0;
+    if (has56) {
+      pushSectionDivider('▼ 5・6年担任 時間割');
+      for (var hg = 5; hg <= 6; hg++) {
+        var hCnt = plan.counts[hg] || 0;
+        if (hCnt <= 0) continue;
+        for (var hc = 1; hc <= hCnt; hc++) {
+          var hrA = pushRow(18.75);
+          var hrB = pushRow(18.75);
+          var hTopB = (hc === 1) ? 'thick' : 'medium';
+          var hBotB = (hc === hCnt) ? 'thick' : 'medium';
+          var hid = hg + '-' + hc;
+          var hrDispName = (plan.homeroomNames && plan.homeroomNames[hid]) || '';
+          var hrLabel = hg + '年' + hc + '組' + (hrDispName && hrDispName !== (hg + '年' + hc + '組担任') ? ('（' + hrDispName + '）') : '');
+          writeTwoRowPairCell(hrA, hrB, 0, { left: 'thick', right: 'double' }, hTopB, hBotB, hrLabel, hrLabel, {
+            mergedFontSize: 20,
+            bold: true,
+            fillA: CLASS_A_FILLS[(hc - 1) % CLASS_A_FILLS.length],
+            wrapText: true
+          });
 
-      for (var ds = 0; ds < 5; ds++) {
-        var psm = ds === 0 ? 5 : 6;
-        for (var ps = 1; ps <= psm; ps++) {
-          var colS = getTimetableSlotCol(ds, ps);
-          var spA = findTeacherSlotInPlan(plan, spec.id, 'A', ds, ps, false);
-          var spB = findTeacherSlotInPlan(plan, spec.id, 'B', ds, ps, false);
-          setMergedPair(colS, sr1, sr2, spA.text, spB.text, true, spA.kind, spB.kind);
+          for (var scH = 0; scH < slotCols.length; scH++) {
+            var slH = slotCols[scH];
+            var vbH = slotVBorder(slH);
+            var resA = findTeacherSlotInPlan(plan, hid, 'A', slH.day, slH.period, true);
+            var resB = findTeacherSlotInPlan(plan, hid, 'B', slH.day, slH.period, true);
+            var sameH = resA.text === resB.text;
+            var outHA = sameH ? resA.text : (resA.text ? ((resA.kind === 'class' || resA.kind === 'extra') ? ('A' + resA.text) : resA.text) : '');
+            var outHB = sameH ? resB.text : (resB.text ? ((resB.kind === 'class' || resB.kind === 'extra') ? ('B' + resB.text) : resB.text) : '');
+            writeTwoRowPairCell(hrA, hrB, slH.colIdx, vbH, hTopB, hBotB, outHA, outHB, {
+              mergedFontSize: 20,
+              splitFontSize: 15,
+              fillA: resA.kind === 'unavailable' ? 'FFFEE2E2' : 'FFFFFFFF',
+              fillB: resB.kind === 'unavailable' ? 'FFFEE2E2' : 'FFFFFFFF',
+              colorA: resA.kind === 'unavailable' ? 'FF991B1B' : 'FF000000',
+              colorB: resB.kind === 'unavailable' ? 'FF991B1B' : 'FF000000'
+            });
+          }
         }
       }
     }
 
-    // 専科10名以上でない場合 R98-107 や R108-109 に残る APP_CELL は自動で空になる
-    var finalSheetXml = applyCellUpdatesToSheetXml(
-      ORIGINAL_TEMPLATES.timetable.sheet,
-      updates,
-      { remove: mergeRemove, add: mergeAdd }
-    );
-    var blobBytes = buildPackageFromTemplate(
-      ORIGINAL_TEMPLATES.timetable,
-      finalSheetXml,
-      '時間割一覧',
-      '$A$1:$AO$109'
-    );
+    // --- 専科行 ---
+    if (plan.specialists && plan.specialists.length > 0) {
+      pushSectionDivider('▼ 専科教員 時間割');
+      var spTotal = plan.specialists.length;
+      for (var spIdx = 0; spIdx < spTotal; spIdx++) {
+        var spec = plan.specialists[spIdx];
+        var srA = pushRow(18.75);
+        var srB = pushRow(20.25);
+        var sTopB = (spIdx === 0) ? 'thick' : 'medium';
+        var sBotB = (spIdx === spTotal - 1) ? 'thick' : 'medium';
+        var spFill = SPEC_FILLS[spIdx % SPEC_FILLS.length];
+        var dispName = spec.name || '';
+        if (spec.shortTime && dispName.indexOf('時短') < 0) {
+          dispName = dispName + '　時短';
+        }
+        writeTwoRowPairCell(srA, srB, 0, { left: 'thick', right: 'double' }, sTopB, sBotB, spec.roleLabel || spec.name, dispName, {
+          splitFontSize: 15,
+          bold: true,
+          fillA: spFill,
+          fillB: spFill,
+          forceSplit: true
+        });
+
+        for (var scSp = 0; scSp < slotCols.length; scSp++) {
+          var slSp = slotCols[scSp];
+          var vbSp = slotVBorder(slSp);
+          var spA = findTeacherSlotInPlan(plan, spec.id, 'A', slSp.day, slSp.period, false);
+          var spB = findTeacherSlotInPlan(plan, spec.id, 'B', slSp.day, slSp.period, false);
+          var sameSp = spA.text === spB.text;
+          var outSpA = sameSp ? spA.text : (spA.text ? ((spA.kind === 'class' || spA.kind === 'extra') ? ('A' + spA.text) : spA.text) : '');
+          var outSpB = sameSp ? spB.text : (spB.text ? ((spB.kind === 'class' || spB.kind === 'extra') ? ('B' + spB.text) : spB.text) : '');
+          writeTwoRowPairCell(srA, srB, slSp.colIdx, vbSp, sTopB, sBotB, outSpA, outSpB, {
+            mergedFontSize: 20,
+            splitFontSize: 15,
+            fillA: spA.kind === 'unavailable' ? 'FFFEE2E2' : spFill,
+            fillB: spB.kind === 'unavailable' ? 'FFFEE2E2' : spFill,
+            colorA: spA.kind === 'unavailable' ? 'FF991B1B' : 'FF000000',
+            colorB: spB.kind === 'unavailable' ? 'FF991B1B' : 'FF000000'
+          });
+        }
+      }
+    }
+
+    var colWidths = [31.86];
+    for (var wi = 0; wi < slotCols.length; wi++) colWidths.push(15);
+    colWidths.push(3.5);
+    for (var wsi = 0; wsi < summaryDefs.length; wsi++) colWidths.push(6.5);
+
+    var xml = buildStyledSheetXml({
+      rows: rows,
+      colWidths: colWidths,
+      merges: merges,
+      tabSelected: true,
+      zoomScale: 65,
+      freezePane: { xSplit: 1, ySplit: 3, topLeftCell: 'B4' },
+      fitToPage: true,
+      paperSize: 8
+    });
 
     return {
-      blobBytes: blobBytes,
-      filename: (plan.meta.year || 'R8') + '_時間割一覧_原本書式.xlsx',
-      usedFallback: false,
-      message: '学校原本書式（1シート・A/B週動的マージ対応）でExcelファイルを出力しました。'
+      xml: xml,
+      printArea: '$A$1:$' + indexToCol(sumEndIdx) + '$' + rows.length
     };
   }
 
-  // =========================================================================
-  // 7. 標準4シート構成 Excel 生成 (exportStandardTimetableXlsx)
-  // =========================================================================
-  function createSimpleStylesXml() {
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-      '<fonts count="4">' +
-      '<font><sz val="10"/><name val="Yu Gothic"/></font>' +
-      '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Yu Gothic"/></font>' +
-      '<font><b/><sz val="12"/><name val="Yu Gothic"/></font>' +
-      '<font><b/><sz val="10"/><name val="Yu Gothic"/></font>' +
-      '</fonts>' +
-      '<fills count="6">' +
-      '<fill><patternFill patternType="none"/></fill>' +
-      '<fill><patternFill patternType="gray125"/></fill>' +
-      '<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>' +
-      '<fill><patternFill patternType="solid"><fgColor rgb="FFE0E7FF"/></patternFill></fill>' +
-      '<fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>' +
-      '<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill>' +
-      '</fills>' +
-      '<borders count="2">' +
-      '<border><left/><right/><top/><bottom/><diagonal/></border>' +
-      '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>' +
-      '</borders>' +
-      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="7">' +
-      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-      '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
-      '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-      '<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-      '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-      '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-      '<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-      '</cellXfs>' +
-      '</styleSheet>';
-  }
-
-  function buildSimpleSheetXml(rowsData, colWidths, merges) {
-    var colsXml = '<cols>';
-    for (var i = 0; i < colWidths.length; i++) {
-      colsXml += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + colWidths[i] + '" customWidth="1"/>';
-    }
-    colsXml += '</cols>';
-
-    var sheetDataXml = '<sheetData>';
-    for (var r = 0; r < rowsData.length; r++) {
-      var rObj = rowsData[r];
-      var rNum = r + 1;
-      var ht = rObj.ht ? (' ht="' + rObj.ht + '" customHeight="1"') : '';
-      sheetDataXml += '<row r="' + rNum + '"' + ht + '>';
-      var cells = rObj.cells || [];
-      for (var c = 0; c < cells.length; c++) {
-        var cell = cells[c];
-        if (!cell) continue;
-        var col = indexToCol(c);
-        sheetDataXml += buildCellXml(col + rNum, cell.s !== undefined ? String(cell.s) : '4', cell.v);
-      }
-      sheetDataXml += '</row>';
-    }
-    sheetDataXml += '</sheetData>';
-
-    var validMerges = expandMergeCellsSet(merges || []);
-    var mergeXml = validMerges.length > 0
-      ? ('<mergeCells count="' + validMerges.length + '">' +
-        validMerges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') +
-        '</mergeCells>')
-      : '';
-
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-      '<sheetViews><sheetView workbookViewId="0"/></sheetViews>' +
-      colsXml + sheetDataXml + mergeXml +
-      '<pageSetup paperSize="9" orientation="landscape"/>' +
-      '</worksheet>';
-  }
-
-  function buildMultiSheetPackage(sheets) {
+  function buildMultiSheetPackageWithStyles(sheets, styleXml, printAreaSheet1) {
     var entries = [];
     var ctOverrides = '';
     var wbSheets = '';
@@ -2315,6 +2655,9 @@
       entries.push({ name: 'xl/worksheets/sheet' + idx + '.xml', data: sheets[i].xml });
     }
     var stylesRelId = 'rId' + (sheets.length + 1);
+    var defNames = printAreaSheet1
+      ? ('<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">\'' + escapeXml(sheets[0].name) + '\'!' + printAreaSheet1 + '</definedName></definedNames>')
+      : '';
 
     entries.push({
       name: '[Content_Types].xml',
@@ -2337,7 +2680,7 @@
       name: 'xl/workbook.xml',
       data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets>' + wbSheets + '</sheets><calcPr fullCalcOnLoad="1"/></workbook>'
+        '<sheets>' + wbSheets + '</sheets>' + defNames + '<calcPr fullCalcOnLoad="1"/></workbook>'
     });
     entries.push({
       name: 'xl/_rels/workbook.xml.rels',
@@ -2347,14 +2690,71 @@
         '<Relationship Id="' + stylesRelId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
         '</Relationships>'
     });
-    entries.push({ name: 'xl/styles.xml', data: createSimpleStylesXml() });
+    entries.push({ name: 'xl/styles.xml', data: styleXml });
     return buildZipStored(entries);
+  }
+
+  function exportOriginalTimetableXlsx(rawPlan) {
+    var plan = normalizePlan(rawPlan);
+    var sb = createStyleBuilder();
+    var sheetInfo = buildR8FormatTimetableSheet(plan, sb);
+    var blobBytes = buildMultiSheetPackageWithStyles(
+      [{ name: '時間割一覧', xml: sheetInfo.xml }],
+      sb.toXml(),
+      sheetInfo.printArea
+    );
+    return {
+      blobBytes: blobBytes,
+      filename: (plan.meta.year || 'R8') + '_時間割一覧_原本書式.xlsx',
+      usedFallback: false,
+      message: '令和8年時間割一覧書式（学年太線・組間中線・A/B点線・列A二重線・動的色分け）でExcelファイルを出力しました。'
+    };
+  }
+
+  // =========================================================================
+  // 7. 標準4シート構成 Excel 生成 (exportStandardTimetableXlsx)
+  // =========================================================================
+  function createSimpleStylesXml() {
+    var sb = createStyleBuilder();
+    // 後方互換 (exportWorkloadXlsx フォールバック用): 0..6 固定インデックスを登録
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 12, bold: true, hAlign: 'left' }); // 1
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', wrapText: true, border: { left: 'thin', right: 'thin', top: 'thick', bottom: 'thick' } }); // 2
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 10, bold: true, fill: 'FFE0E7FF', wrapText: true, border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } }); // 3
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 10, wrapText: true, border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } }); // 4
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 10, fill: 'FFFEE2E2', wrapText: true, border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } }); // 5
+    sb.getStyle({ fontName: 'Yu Gothic', fontSize: 10, fill: 'FFDCFCE7', wrapText: true, border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' } }); // 6
+    return sb.toXml();
+  }
+
+  function buildSimpleSheetXml(rowsData, colWidths, merges) {
+    var styledRows = [];
+    for (var r = 0; r < rowsData.length; r++) {
+      var rObj = rowsData[r];
+      var cMap = {};
+      var cells = rObj.cells || [];
+      for (var c = 0; c < cells.length; c++) {
+        if (cells[c]) cMap[c] = cells[c];
+      }
+      styledRows.push({ rNum: r + 1, ht: rObj.ht, cellMap: cMap });
+    }
+    return buildStyledSheetXml({
+      rows: styledRows,
+      colWidths: colWidths,
+      merges: merges,
+      paperSize: 9
+    });
+  }
+
+  function buildMultiSheetPackage(sheets) {
+    return buildMultiSheetPackageWithStyles(sheets, createSimpleStylesXml(), null);
   }
 
   function exportStandardTimetableXlsx(rawPlan) {
     var plan = normalizePlan(rawPlan);
+    var sb = createStyleBuilder();
     var maxPeriodsPerDay = [5, 5, 5, 5, 5];
     for (var g = 1; g <= 6; g++) {
+      if ((plan.counts[g] || 0) === 0) continue;
       for (var d = 0; d < 5; d++) {
         if ((plan.periods[g][d] || 5) > maxPeriodsPerDay[d]) maxPeriodsPerDay[d] = plan.periods[g][d];
       }
@@ -2362,146 +2762,142 @@
 
     var slotCols = [];
     for (var d1 = 0; d1 < 5; d1++) {
-      for (var p1 = 1; p1 <= maxPeriodsPerDay[d1]; p1++) {
-        slotCols.push({ day: d1, period: p1 });
+      var spD = maxPeriodsPerDay[d1];
+      for (var p1 = 1; p1 <= spD; p1++) {
+        slotCols.push({
+          day: d1,
+          period: p1,
+          isFirst: slotCols.length === 0,
+          isDayStart: p1 === 1,
+          isDayEnd: p1 === spD
+        });
       }
     }
 
-    // --- シート1: 学級別時間割 ---
-    var s1Rows = [];
-    var s1Merges = [];
-    var titleCells = [{ v: (plan.meta.year || '') + ' ' + (plan.meta.title || '時間割一覧（標準形式）'), s: 1 }];
-    s1Rows.push({ ht: 24, cells: titleCells });
+    // --- シート1: 時間割一覧 (R8原本書式と同一の階層罫線・構成) ---
+    var r8Sheet = buildR8FormatTimetableSheet(plan, sb);
 
-    var h1 = [{ v: '学級 / 週', s: 2 }];
-    var h2 = [{ v: '', s: 2 }];
-    s1Merges.push('A2:A3');
-    var cPtr = 1;
-    for (var d2 = 0; d2 < 5; d2++) {
-      var span = maxPeriodsPerDay[d2];
-      var startCol = indexToCol(cPtr);
-      var endCol = indexToCol(cPtr + span - 1);
-      if (span > 1) s1Merges.push(startCol + '2:' + endCol + '2');
-      for (var pp = 1; pp <= span; pp++) {
-        h1.push({ v: pp === 1 ? (DAYS[d2] + '曜日') : '', s: 2 });
-        h2.push({ v: pp + '校時', s: 2 });
-        cPtr++;
-      }
+    function subSlotVBorder(sc) {
+      return {
+        left: sc.isFirst ? 'double' : (sc.isDayStart ? 'thick' : 'thin'),
+        right: sc.isDayEnd ? 'thick' : 'thin'
+      };
     }
-    h1.push({ v: '週時数', s: 2 });
-    h2.push({ v: '', s: 2 });
-    s1Merges.push(indexToCol(cPtr) + '2:' + indexToCol(cPtr) + '3');
-    s1Rows.push({ ht: 20, cells: h1 });
-    s1Rows.push({ ht: 18, cells: h2 });
-
-    for (var gr = 1; gr <= 6; gr++) {
-      for (var cl = 1; cl <= plan.counts[gr]; cl++) {
-        var cid = gr + '-' + cl;
-        var rA = [{ v: gr + '年' + cl + '組 (A週)', s: 3 }];
-        var rB = [{ v: gr + '年' + cl + '組 (B週)', s: 3 }];
-        var cntA = 0;
-        var cntB = 0;
-        for (var si = 0; si < slotCols.length; si++) {
-          var sc = slotCols[si];
-          if (sc.period > plan.periods[gr][sc.day]) {
-            rA.push({ v: '—', s: 4 });
-            rB.push({ v: '—', s: 4 });
-            continue;
-          }
-          var slA = plan.timetable[cid].A[sc.day][sc.period];
-          var slB = plan.timetable[cid].B[sc.day][sc.period];
-          if (slA) cntA++;
-          if (slB) cntB++;
-          rA.push({ v: slA ? getSubjectDisplayName(slA.subject, gr, 'A') : '', s: 4 });
-          rB.push({ v: slB ? getSubjectDisplayName(slB.subject, gr, 'B') : '', s: 4 });
-        }
-        rA.push({ v: cntA, s: 3 });
-        rB.push({ v: cntB, s: 3 });
-        s1Rows.push({ ht: 18, cells: rA });
-        s1Rows.push({ ht: 18, cells: rB });
-      }
-    }
-
-    var s1ColWidths = [16];
-    for (var wi = 0; wi < slotCols.length; wi++) s1ColWidths.push(7.5);
-    s1ColWidths.push(8);
-    var sheet1Xml = buildSimpleSheetXml(s1Rows, s1ColWidths, s1Merges);
 
     // --- シート2: 教員別時間割 ---
     var s2Rows = [];
     var s2Merges = [];
-    s2Rows.push({ ht: 24, cells: [{ v: '教員別時間割（担任・専科）', s: 1 }] });
-    var th1 = [{ v: '教員名', s: 2 }, { v: '担当・週', s: 2 }];
-    var th2 = [{ v: '', s: 2 }, { v: '', s: 2 }];
+    s2Rows.push({
+      rNum: 1, ht: 28,
+      cellMap: { 0: { v: (plan.meta.year || '') + ' 教員別時間割（担任・専科）', s: sb.getStyle({ fontSize: 16, bold: true, hAlign: 'left' }) } }
+    });
+    var s2h1 = { 0: { v: '教員名', s: sb.getStyle({ fontSize: 12, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thick', right: 'thin', top: 'thick' } }) },
+      1: { v: '担当', s: sb.getStyle({ fontSize: 12, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thin', right: 'double', top: 'thick' } }) } };
+    var s2h2 = { 0: { v: '', s: sb.getStyle({ fontSize: 12, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thick', right: 'thin', bottom: 'thick' } }) },
+      1: { v: '', s: sb.getStyle({ fontSize: 12, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thin', right: 'double', bottom: 'thick' } }) } };
     s2Merges.push('A2:A3', 'B2:B3');
     var tcPtr = 2;
+    var DAY_FILLS2 = ['FFFFC000', 'FFFFFF00', 'FF92D050', 'FF00B050', 'FF00B0F0'];
     for (var d3 = 0; d3 < 5; d3++) {
       var sp3 = maxPeriodsPerDay[d3];
       var sc3 = indexToCol(tcPtr);
       var ec3 = indexToCol(tcPtr + sp3 - 1);
       if (sp3 > 1) s2Merges.push(sc3 + '2:' + ec3 + '2');
       for (var p3 = 1; p3 <= sp3; p3++) {
-        th1.push({ v: p3 === 1 ? (DAYS[d3] + '曜日') : '', s: 2 });
-        th2.push({ v: p3 + '校時', s: 2 });
+        s2h1[tcPtr] = {
+          v: p3 === 1 ? (DAYS[d3] + '曜日') : '',
+          s: sb.getStyle({ fontSize: 12, bold: true, fill: DAY_FILLS2[d3], border: { left: tcPtr === 2 ? 'double' : (p3 === 1 ? 'thick' : null), right: p3 === sp3 ? 'thick' : null, top: 'thick', bottom: 'thin' } })
+        };
+        s2h2[tcPtr] = {
+          v: p3 + '校時',
+          s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFF8FAFC', border: { left: tcPtr === 2 ? 'double' : (p3 === 1 ? 'thick' : 'thin'), right: p3 === sp3 ? 'thick' : 'thin', top: 'thin', bottom: 'thick' } })
+        };
         tcPtr++;
       }
     }
-    th1.push({ v: '週平均h', s: 2 });
-    th2.push({ v: '', s: 2 });
+    s2h1[tcPtr] = { v: '週平均h', s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFE6F4EA', border: { left: 'thick', right: 'thick', top: 'thick' } }) };
+    s2h2[tcPtr] = { v: '', s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFE6F4EA', border: { left: 'thick', right: 'thick', bottom: 'thick' } }) };
     s2Merges.push(indexToCol(tcPtr) + '2:' + indexToCol(tcPtr) + '3');
-    s2Rows.push({ ht: 20, cells: th1 });
-    s2Rows.push({ ht: 18, cells: th2 });
+    s2Rows.push({ rNum: 2, ht: 22, cellMap: s2h1 });
+    s2Rows.push({ rNum: 3, ht: 19, cellMap: s2h2 });
 
     var teachersAll = [];
     for (var hg = 1; hg <= 6; hg++) {
       for (var hc = 1; hc <= plan.counts[hg]; hc++) {
         var hid = hg + '-' + hc;
-        teachersAll.push({ id: hid, name: plan.homeroomNames[hid] || (hg + '年' + hc + '組担任'), role: hg + '年' + hc + '組', isHomeroom: true });
+        teachersAll.push({ id: hid, name: plan.homeroomNames[hid] || (hg + '年' + hc + '組担任'), role: hg + '年' + hc + '組', isHomeroom: true, group: 'g' + hg });
       }
     }
     for (var spI = 0; spI < plan.specialists.length; spI++) {
       var sItem = plan.specialists[spI];
-      teachersAll.push({ id: sItem.id, name: sItem.name, role: sItem.roleLabel || '専科', isHomeroom: false });
+      teachersAll.push({ id: sItem.id, name: sItem.name, role: sItem.roleLabel || '専科', isHomeroom: false, group: 'spec' });
     }
 
     for (var ti = 0; ti < teachersAll.length; ti++) {
       var tch = teachersAll[ti];
-      var trA = [{ v: tch.name, s: 3 }, { v: tch.role + ' (A)', s: 3 }];
-      var trB = [{ v: '', s: 3 }, { v: tch.role + ' (B)', s: 3 }];
+      var isGroupTop = (ti === 0) || (teachersAll[ti - 1].group !== tch.group);
+      var isGroupBot = (ti === teachersAll.length - 1) || (teachersAll[ti + 1].group !== tch.group);
+      var tTopB = isGroupTop ? 'thick' : 'medium';
+      var tBotB = isGroupBot ? 'thick' : 'medium';
       var rStart = s2Rows.length + 1;
-      s2Merges.push('A' + rStart + ':A' + (rStart + 1));
+      var trA = { rNum: rStart, ht: 18, cellMap: {} };
+      var trB = { rNum: rStart + 1, ht: 18, cellMap: {} };
+      var lblFill = tch.isHomeroom ? 'FFF8FAFC' : 'FFEFF6FF';
+
+      trA.cellMap[0] = { v: tch.name, s: sb.getStyle({ fontSize: 11, bold: true, fill: lblFill, shrinkToFit: true, border: { left: 'thick', right: 'thin', top: tTopB } }) };
+      trB.cellMap[0] = { v: '', s: sb.getStyle({ fontSize: 11, bold: true, fill: lblFill, border: { left: 'thick', right: 'thin', bottom: tBotB } }) };
+      trA.cellMap[1] = { v: tch.role, s: sb.getStyle({ fontSize: 11, fill: lblFill, shrinkToFit: true, border: { left: 'thin', right: 'double', top: tTopB } }) };
+      trB.cellMap[1] = { v: '', s: sb.getStyle({ fontSize: 11, fill: lblFill, border: { left: 'thin', right: 'double', bottom: tBotB } }) };
+      s2Merges.push('A' + rStart + ':A' + (rStart + 1), 'B' + rStart + ':B' + (rStart + 1));
+
       var sumA = 0;
       var sumB = 0;
       for (var si2 = 0; si2 < slotCols.length; si2++) {
         var slotC = slotCols[si2];
+        var vb2 = subSlotVBorder(slotC);
         var resA = findTeacherSlotInPlan(plan, tch.id, 'A', slotC.day, slotC.period, tch.isHomeroom);
         var resB = findTeacherSlotInPlan(plan, tch.id, 'B', slotC.day, slotC.period, tch.isHomeroom);
         if (resA.kind === 'class' || resA.kind === 'extra' || resA.kind === 'club') sumA++;
         if (resB.kind === 'class' || resB.kind === 'extra' || resB.kind === 'club') sumB++;
-        trA.push({ v: resA.text, s: resA.kind === 'unavailable' ? 5 : 4 });
-        trB.push({ v: resB.text, s: resB.kind === 'unavailable' ? 5 : 4 });
+        var cIdx2 = 2 + si2;
+        var colL2 = indexToCol(cIdx2);
+        var fillA2 = resA.kind === 'unavailable' ? 'FFFEE2E2' : 'FFFFFFFF';
+        var fillB2 = resB.kind === 'unavailable' ? 'FFFEE2E2' : 'FFFFFFFF';
+        if (resA.text === resB.text) {
+          trA.cellMap[cIdx2] = { v: resA.text, s: sb.getStyle({ fontSize: 12, fill: fillA2, color: resA.kind === 'unavailable' ? 'FF991B1B' : 'FF000000', shrinkToFit: true, border: { left: vb2.left, right: vb2.right, top: tTopB } }) };
+          trB.cellMap[cIdx2] = { v: '', s: sb.getStyle({ fontSize: 12, fill: fillA2, border: { left: vb2.left, right: vb2.right, bottom: tBotB } }) };
+          s2Merges.push(colL2 + rStart + ':' + colL2 + (rStart + 1));
+        } else {
+          var tAOut = resA.text ? ((resA.kind === 'class' || resA.kind === 'extra') ? ('A' + resA.text) : resA.text) : '';
+          var tBOut = resB.text ? ((resB.kind === 'class' || resB.kind === 'extra') ? ('B' + resB.text) : resB.text) : '';
+          trA.cellMap[cIdx2] = { v: tAOut, s: sb.getStyle({ fontSize: 10, fill: fillA2, color: resA.kind === 'unavailable' ? 'FF991B1B' : 'FF000000', shrinkToFit: true, border: { left: vb2.left, right: vb2.right, top: tTopB, bottom: 'dotted' } }) };
+          trB.cellMap[cIdx2] = { v: tBOut, s: sb.getStyle({ fontSize: 10, fill: fillB2, color: resB.kind === 'unavailable' ? 'FF991B1B' : 'FF000000', shrinkToFit: true, border: { left: vb2.left, right: vb2.right, top: 'dotted', bottom: tBotB } }) };
+        }
       }
-      var avgT = (sumA + sumB) / 2;
-      trA.push({ v: avgT, s: 3 });
-      trB.push({ v: '', s: 3 });
+      var avgT = roundHalf((sumA + sumB) / 2);
+      trA.cellMap[tcPtr] = { v: avgT, s: sb.getStyle({ fontSize: 12, bold: true, fill: 'FFF1F5F9', border: { left: 'thick', right: 'thick', top: tTopB } }) };
+      trB.cellMap[tcPtr] = { v: '', s: sb.getStyle({ fontSize: 12, bold: true, fill: 'FFF1F5F9', border: { left: 'thick', right: 'thick', bottom: tBotB } }) };
       s2Merges.push(indexToCol(tcPtr) + rStart + ':' + indexToCol(tcPtr) + (rStart + 1));
-      s2Rows.push({ ht: 18, cells: trA });
-      s2Rows.push({ ht: 18, cells: trB });
+      s2Rows.push(trA, trB);
     }
-    var s2ColWidths = [16, 16];
-    for (var wi2 = 0; wi2 < slotCols.length; wi2++) s2ColWidths.push(7.5);
+    var s2ColWidths = [18, 16];
+    for (var wi2 = 0; wi2 < slotCols.length; wi2++) s2ColWidths.push(8.5);
     s2ColWidths.push(9);
-    var sheet2Xml = buildSimpleSheetXml(s2Rows, s2ColWidths, s2Merges);
+    var sheet2Xml = buildStyledSheetXml({ rows: s2Rows, colWidths: s2ColWidths, merges: s2Merges, freezePane: { xSplit: 2, ySplit: 3, topLeftCell: 'C4' }, fitToPage: true, paperSize: 8 });
 
     // --- シート3: 特別教室・体育稼働表 ---
     var s3Rows = [];
     var s3Merges = [];
-    s3Rows.push({ ht: 24, cells: [{ v: '特別教室・体育同時稼働表（A週・B週）', s: 1 }] });
-    var rh1 = [{ v: '教室・区分', s: 2 }, { v: '週', s: 2 }];
+    s3Rows.push({ rNum: 1, ht: 28, cellMap: { 0: { v: '特別教室・体育同時稼働表（A週・B週）', s: sb.getStyle({ fontSize: 16, bold: true, hAlign: 'left' }) } } });
+    var rh3 = { 0: { v: '教室・区分', s: sb.getStyle({ fontSize: 12, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thick', right: 'double', top: 'thick', bottom: 'thick' } }) } };
     for (var si3 = 0; si3 < slotCols.length; si3++) {
-      rh1.push({ v: DAYS[slotCols[si3].day] + slotCols[si3].period, s: 2 });
+      var vb3 = subSlotVBorder(slotCols[si3]);
+      rh3[1 + si3] = {
+        v: DAYS[slotCols[si3].day] + slotCols[si3].period,
+        s: sb.getStyle({ fontSize: 11, bold: true, fill: DAY_FILLS2[slotCols[si3].day], border: { left: vb3.left, right: vb3.right, top: 'thick', bottom: 'thick' } })
+      };
     }
-    s3Rows.push({ ht: 20, cells: rh1 });
+    s3Rows.push({ rNum: 2, ht: 22, cellMap: rh3 });
 
     var roomChecks = [
       { key: 'science', label: '理科室（5・6年）' },
@@ -2513,12 +2909,23 @@
     ];
     for (var rc = 0; rc < roomChecks.length; rc++) {
       var rDef = roomChecks[rc];
-      var wks = ['A', 'B'];
-      for (var wki = 0; wki < 2; wki++) {
-        var wk = wks[wki];
-        var rr = [{ v: rDef.label, s: 3 }, { v: wk + '週', s: 3 }];
-        for (var si4 = 0; si4 < slotCols.length; si4++) {
-          var slC = slotCols[si4];
+      var rTop3 = rc === 0 ? 'thick' : 'medium';
+      var rBot3 = rc === roomChecks.length - 1 ? 'thick' : 'medium';
+      var r3Start = s3Rows.length + 1;
+      var rrA = { rNum: r3Start, ht: 20, cellMap: {} };
+      var rrB = { rNum: r3Start + 1, ht: 20, cellMap: {} };
+      rrA.cellMap[0] = { v: rDef.label, s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFF8FAFC', border: { left: 'thick', right: 'double', top: rTop3 } }) };
+      rrB.cellMap[0] = { v: '', s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFF8FAFC', border: { left: 'thick', right: 'double', bottom: rBot3 } }) };
+      s3Merges.push('A' + r3Start + ':A' + (r3Start + 1));
+
+      for (var si4 = 0; si4 < slotCols.length; si4++) {
+        var slC = slotCols[si4];
+        var vb4 = subSlotVBorder(slC);
+        var weekItems = { A: [], B: [] };
+        var weekWarn = { A: false, B: false };
+        var wks3 = ['A', 'B'];
+        for (var wki = 0; wki < 2; wki++) {
+          var wk = wks3[wki];
           var items = [];
           for (var g4 = 1; g4 <= 6; g4++) {
             for (var c4 = 1; c4 <= plan.counts[g4]; c4++) {
@@ -2543,28 +2950,48 @@
           if ((rDef.key === 'music1' || rDef.key === 'music2') && plan.hasSpecialNeeds) {
             for (var ex4 = 0; ex4 < plan.extraSlots.length; ex4++) {
               var exItem = plan.extraSlots[ex4];
-              if (exItem.week === wk && exItem.day === slC.day && exItem.period === slC.period && exItem.room === rDef.key) {
+              if ((exItem.week === wk || exItem.week === 'AB') && exItem.day === slC.day && exItem.period === slC.period && exItem.room === rDef.key) {
                 items.push(exItem.label || '特支');
               }
             }
           }
-          var txt = rDef.key === 'pe' ? (items.length ? String(items.length) : '') : items.join(',');
-          var warnCell = (rDef.key === 'pe' && items.length > plan.rules.maxSimultaneousPe) ||
+          weekItems[wk] = items;
+          weekWarn[wk] = (rDef.key === 'pe' && items.length > plan.rules.maxSimultaneousPe) ||
             (rDef.key !== 'pe' && rDef.key !== 'art' && items.length > 1) ||
             (rDef.key === 'art' && plan.rules.artRoomMode === 'exclusive' && items.length > 1);
-          rr.push({ v: txt, s: warnCell ? 5 : 4 });
         }
-        s3Rows.push({ ht: 20, cells: rr });
+        var txtA3 = rDef.key === 'pe' ? (weekItems.A.length ? String(weekItems.A.length) : '') : weekItems.A.join(',');
+        var txtB3 = rDef.key === 'pe' ? (weekItems.B.length ? String(weekItems.B.length) : '') : weekItems.B.join(',');
+        var cIdx3 = 1 + si4;
+        var colL3 = indexToCol(cIdx3);
+        if (txtA3 === txtB3 && weekWarn.A === weekWarn.B) {
+          var fl3 = weekWarn.A ? 'FFFEE2E2' : 'FFFFFFFF';
+          rrA.cellMap[cIdx3] = { v: txtA3, s: sb.getStyle({ fontSize: 11, fill: fl3, shrinkToFit: true, border: { left: vb4.left, right: vb4.right, top: rTop3 } }) };
+          rrB.cellMap[cIdx3] = { v: '', s: sb.getStyle({ fontSize: 11, fill: fl3, border: { left: vb4.left, right: vb4.right, bottom: rBot3 } }) };
+          s3Merges.push(colL3 + r3Start + ':' + colL3 + (r3Start + 1));
+        } else {
+          rrA.cellMap[cIdx3] = { v: txtA3 ? ('A:' + txtA3) : '', s: sb.getStyle({ fontSize: 10, fill: weekWarn.A ? 'FFFEE2E2' : 'FFFFFFFF', shrinkToFit: true, border: { left: vb4.left, right: vb4.right, top: rTop3, bottom: 'dotted' } }) };
+          rrB.cellMap[cIdx3] = { v: txtB3 ? ('B:' + txtB3) : '', s: sb.getStyle({ fontSize: 10, fill: weekWarn.B ? 'FFFEE2E2' : 'FFFFFFFF', shrinkToFit: true, border: { left: vb4.left, right: vb4.right, top: 'dotted', bottom: rBot3 } }) };
+        }
       }
+      s3Rows.push(rrA, rrB);
     }
-    var s3ColWidths = [18, 6];
-    for (var wi3 = 0; wi3 < slotCols.length; wi3++) s3ColWidths.push(7.5);
-    var sheet3Xml = buildSimpleSheetXml(s3Rows, s3ColWidths, s3Merges);
+    var s3ColWidths = [20];
+    for (var wi3 = 0; wi3 < slotCols.length; wi3++) s3ColWidths.push(8.5);
+    var sheet3Xml = buildStyledSheetXml({ rows: s3Rows, colWidths: s3ColWidths, merges: s3Merges, freezePane: { xSplit: 1, ySplit: 2, topLeftCell: 'B3' }, fitToPage: true, paperSize: 8 });
 
     // --- シート4: チェック結果 ---
     var s4Rows = [];
-    s4Rows.push({ ht: 24, cells: [{ v: '時間割 自動検証チェック結果', s: 1 }] });
-    s4Rows.push({ ht: 20, cells: [{ v: 'チェック項目', s: 2 }, { v: '判定', s: 2 }, { v: '件数', s: 2 }, { v: '詳細内容', s: 2 }] });
+    s4Rows.push({ rNum: 1, ht: 28, cellMap: { 0: { v: '時間割 自動検証チェック結果', s: sb.getStyle({ fontSize: 16, bold: true, hAlign: 'left' }) } } });
+    s4Rows.push({
+      rNum: 2, ht: 22,
+      cellMap: {
+        0: { v: 'チェック項目', s: sb.getStyle({ fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thick', right: 'thin', top: 'thick', bottom: 'thick' } }) },
+        1: { v: '判定', s: sb.getStyle({ fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thin', right: 'thin', top: 'thick', bottom: 'thick' } }) },
+        2: { v: '件数', s: sb.getStyle({ fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thin', right: 'thin', top: 'thick', bottom: 'thick' } }) },
+        3: { v: '詳細内容', s: sb.getStyle({ fontSize: 11, bold: true, color: 'FFFFFFFF', fill: 'FF1E3A8A', border: { left: 'thin', right: 'thick', top: 'thick', bottom: 'thick' } }) }
+      }
+    });
 
     var solverRef = (typeof root !== 'undefined' && root.TimetableSolver) ? root.TimetableSolver : null;
     if (!solverRef && typeof require === 'function') {
@@ -2575,42 +3002,43 @@
       for (var ci = 0; ci < audit.categories.length; ci++) {
         var cat = audit.categories[ci];
         var stLabel = cat.status === 'ok' ? '合格' : (cat.status === 'warn' ? '注意' : '違反');
-        var stStyle = cat.status === 'ok' ? 6 : 5;
+        var stFill = cat.status === 'ok' ? 'FFDCFCE7' : (cat.status === 'warn' ? 'FFFEF3C7' : 'FFFEE2E2');
+        var bot4 = ci === audit.categories.length - 1 ? 'thick' : 'thin';
         s4Rows.push({
-          ht: 22,
-          cells: [
-            { v: cat.title, s: 3 },
-            { v: stLabel, s: stStyle },
-            { v: cat.countText || '', s: 4 },
-            { v: (cat.items && cat.items.length) ? cat.items.join(' / ') : '問題ありません。', s: 4 }
-          ]
+          rNum: 3 + ci, ht: 24,
+          cellMap: {
+            0: { v: cat.title, s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFE0E7FF', hAlign: 'left', wrapText: true, border: { left: 'thick', right: 'thin', top: 'thin', bottom: bot4 } }) },
+            1: { v: stLabel, s: sb.getStyle({ fontSize: 11, bold: true, fill: stFill, border: { left: 'thin', right: 'thin', top: 'thin', bottom: bot4 } }) },
+            2: { v: cat.countText || '', s: sb.getStyle({ fontSize: 11, border: { left: 'thin', right: 'thin', top: 'thin', bottom: bot4 } }) },
+            3: { v: (cat.items && cat.items.length) ? cat.items.join(' / ') : '問題ありません。', s: sb.getStyle({ fontSize: 10, hAlign: 'left', wrapText: true, border: { left: 'thin', right: 'thick', top: 'thin', bottom: bot4 } }) }
+          }
         });
       }
     } else {
       var wl = calcTeacherWorkloads(plan);
       s4Rows.push({
-        ht: 22,
-        cells: [
-          { v: '持ち時数集計', s: 3 },
-          { v: '確認', s: 6 },
-          { v: wl.homerooms.length + '名', s: 4 },
-          { v: '5年時数差:' + wl.gradeStats[5].diff + 'h / 6年時数差:' + wl.gradeStats[6].diff + 'h', s: 4 }
-        ]
+        rNum: 3, ht: 24,
+        cellMap: {
+          0: { v: '持ち時数集計', s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFE0E7FF', border: { left: 'thick', right: 'thin', top: 'thin', bottom: 'thick' } }) },
+          1: { v: '確認', s: sb.getStyle({ fontSize: 11, bold: true, fill: 'FFDCFCE7', border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thick' } }) },
+          2: { v: wl.homerooms.length + '名', s: sb.getStyle({ fontSize: 11, border: { left: 'thin', right: 'thin', top: 'thin', bottom: 'thick' } }) },
+          3: { v: '5年時数差:' + wl.gradeStats[5].diff + 'h / 6年時数差:' + wl.gradeStats[6].diff + 'h', s: sb.getStyle({ fontSize: 10, hAlign: 'left', border: { left: 'thin', right: 'thick', top: 'thin', bottom: 'thick' } }) }
+        }
       });
     }
-    var sheet4Xml = buildSimpleSheetXml(s4Rows, [28, 10, 14, 72], []);
+    var sheet4Xml = buildStyledSheetXml({ rows: s4Rows, colWidths: [30, 10, 14, 76], merges: [], paperSize: 9 });
 
-    var blobBytes = buildMultiSheetPackage([
-      { name: '学級別時間割', xml: sheet1Xml },
+    var blobBytes = buildMultiSheetPackageWithStyles([
+      { name: '時間割一覧', xml: r8Sheet.xml },
       { name: '教員別時間割', xml: sheet2Xml },
       { name: '特別教室・体育稼働表', xml: sheet3Xml },
       { name: 'チェック結果', xml: sheet4Xml }
-    ]);
+    ], sb.toXml(), r8Sheet.printArea);
 
     return {
       blobBytes: blobBytes,
       filename: (plan.meta.year || 'R8') + '_時間割一覧_標準4シート.xlsx',
-      message: '全4シート構成（学級別・教員別・特別教室・チェック結果）でExcelファイルを出力しました。'
+      message: '全4シート構成（R8書式 時間割一覧＋教員別＋特別教室＋チェック結果）でExcelファイルを出力しました。'
     };
   }
 
