@@ -281,18 +281,24 @@
 
       <!-- ==================== ステップ② 順番どおり自動作成 ==================== -->
       <section id="step-2" class="step-panel" aria-labelledby="nav-step-2">
-        <!-- メインアクションバー -->
+        <!-- メインアクションバー（段階作成を主役に） -->
         <div class="card mb-16">
           <div class="solver-action-bar">
             <div class="solver-buttons-main">
-              <button type="button" id="btn-solve-all" class="btn btn-primary btn-lg">
+              <button type="button" id="btn-solve-next" class="btn btn-primary btn-lg">
+                ▶ 段階1（理科 5・6年）を作成する
+              </button>
+              <button type="button" id="btn-solve-stage-reroll" class="btn btn-accent">
+                🎲 今の段階だけ別案にする
+              </button>
+              <button type="button" id="btn-stage-prev" class="btn btn-outline">
+                ↩ 1段階戻す
+              </button>
+              <button type="button" id="btn-solve-all" class="btn btn-outline">
                 ✨ すべて自動で一気に作成
               </button>
-              <button type="button" id="btn-solve-reroll" class="btn btn-accent">
-                🎲 別パターンで再作成
-              </button>
-              <button type="button" id="btn-solve-next" class="btn btn-outline">
-                ▶ 次の1ステップだけ作成
+              <button type="button" id="btn-solve-reroll" class="btn btn-ghost">
+                🔄 全体を別パターンで再作成
               </button>
               <button type="button" id="btn-clear-unlocked" class="btn btn-danger-outline">
                 🔓 ピン留め以外をリセット
@@ -310,7 +316,7 @@
           <div class="card-header row-between">
             <div>
               <h2 class="card-title">7段階の編成ステップ（制約の強い順）</h2>
-              <p class="card-desc">特別教室や専科の重なりを防ぐため、1から7の順番で確実に組み立てます。</p>
+              <p class="card-desc">特別教室や専科の重なりを防ぐため、1から7の順番で確実に組み立てます。「一覧で見る」や「今の段階だけ別案」で段階ごとに確認できます。</p>
             </div>
             <span id="stage-progress-pill" class="pill pill-info">0 / 7 完了</span>
           </div>
@@ -319,34 +325,49 @@
           </div>
         </div>
 
-        <!-- ライブ時間割プレビュー -->
-        <div class="card">
+        <!-- ライブ時間割プレビュー（R8原本一覧対応） -->
+        <div class="card" id="s2-preview-card">
           <div class="card-header">
             <div class="preview-header-top">
               <div>
-                <h2 class="card-title">ライブ時間割プレビュー &amp; 📌 ピン留め</h2>
-                <p class="card-desc">気に入った授業セルをクリックすると「📌 ピン留め（固定）」できます。固定した授業は「別パターンで再作成」でも移動しません。</p>
+                <h2 class="card-title">ライブ時間割一覧（R8原本形式） &amp; 📌 ピン留め</h2>
+                <p class="card-desc">段階を実行すると対象学年の一覧へ自動切替し、該当教科を強調表示します。セルをクリックすると「📌 ピン留め（固定）」でき、別案作成でも動きません。</p>
               </div>
               <div class="preview-controls">
+                <button type="button" id="btn-export-s2-xlsx" class="btn btn-outline btn-xs">📥 この一覧をExcel出力</button>
                 <span id="pin-count-badge" class="pill pill-info">📌 固定中: 0コマ</span>
                 <button type="button" id="btn-unpin-all-s2" class="btn btn-ghost btn-xs">📌 固定を全解除</button>
               </div>
             </div>
             <div class="preview-filter-bar mt-12">
+              <div class="pill-group" id="s2-viewmode-pills">
+                <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（R8形式）</button>
+                <button type="button" class="pill-btn" data-view="cards">🃏 学級カード</button>
+              </div>
               <div class="pill-group" id="s2-grade-pills">
-                <button type="button" class="pill-btn active" data-grade="6">6年</button>
+                <button type="button" class="pill-btn" data-grade="6">6年</button>
+                <button type="button" class="pill-btn active" data-grade="6-5">6・5年</button>
+                <button type="button" class="pill-btn" data-grade="6-3">6〜3年</button>
                 <button type="button" class="pill-btn" data-grade="5">5年</button>
                 <button type="button" class="pill-btn" data-grade="4">4年</button>
                 <button type="button" class="pill-btn" data-grade="3">3年</button>
                 <button type="button" class="pill-btn" data-grade="2">2年</button>
                 <button type="button" class="pill-btn" data-grade="1">1年</button>
-                <button type="button" class="pill-btn" data-grade="all">全学年</button>
+                <button type="button" class="pill-btn" data-grade="all-asc">全校（1〜6年・原本順）</button>
               </div>
               <div class="pill-group" id="s2-week-pills">
                 <button type="button" class="pill-btn active" data-week="both">A・B並記</button>
                 <button type="button" class="pill-btn" data-week="A">A週のみ</button>
                 <button type="button" class="pill-btn" data-week="B">B週のみ</button>
               </div>
+              <label class="inline-check">
+                <input type="checkbox" id="s2-highlight-toggle" checked />
+                <span>今の段階を強調</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="s2-include-teachers" />
+                <span>担任・専科行も表示</span>
+              </label>
             </div>
           </div>
           <div class="card-body">
@@ -391,7 +412,7 @@
         <!-- 4タブ切替 -->
         <div class="subtab-bar" id="step3-tabs" role="tablist">
           <button type="button" class="subtab-btn active" data-s3tab="classes" role="tab">
-            🏫 学級別一覧
+            🏫 時間割一覧（学級別）
           </button>
           <button type="button" class="subtab-btn" data-s3tab="teachers" role="tab">
             👩‍🏫 教員別時間割
@@ -405,14 +426,19 @@
           </button>
         </div>
 
-        <!-- Tab 1: 学級別一覧 -->
+        <!-- Tab 1: 時間割一覧（学級別） -->
         <div id="s3-panel-classes" class="s3-subpanel active">
           <div class="card card-compact mb-12">
             <div class="toolbar-row">
               <div class="toolbar-left">
+                <div class="pill-group" id="s3-viewmode-pills">
+                  <button type="button" class="pill-btn active" data-view="matrix">📋 時間割一覧（R8形式）</button>
+                  <button type="button" class="pill-btn" data-view="cards">🃏 学級カード</button>
+                </div>
                 <div class="pill-group" id="s3-grade-pills">
-                  <button type="button" class="pill-btn active" data-grade="all">全学年</button>
+                  <button type="button" class="pill-btn active" data-grade="all-asc">全校（1〜6年・原本順）</button>
                   <button type="button" class="pill-btn" data-grade="6">6年</button>
+                  <button type="button" class="pill-btn" data-grade="6-5">6・5年</button>
                   <button type="button" class="pill-btn" data-grade="5">5年</button>
                   <button type="button" class="pill-btn" data-grade="4">4年</button>
                   <button type="button" class="pill-btn" data-grade="3">3年</button>
@@ -424,6 +450,10 @@
                   <button type="button" class="pill-btn" data-week="A">A週のみ</button>
                   <button type="button" class="pill-btn" data-week="B">B週のみ</button>
                 </div>
+                <label class="inline-check">
+                  <input type="checkbox" id="s3-include-teachers" checked />
+                  <span>担任・専科行も表示</span>
+                </label>
               </div>
               <div class="toolbar-right">
                 <button type="button" id="btn-undo" class="btn btn-outline btn-sm" disabled>

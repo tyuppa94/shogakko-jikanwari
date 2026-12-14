@@ -253,6 +253,133 @@
     return !ctx.plan.timetable[cid][week][day][period];
   }
 
+  function isGradeHomeroom(teacherId, grade) {
+    if (!teacherId) return false;
+    var dash = teacherId.indexOf('-');
+    if (dash <= 0) return false;
+    return parseInt(teacherId.slice(0, dash), 10) === grade;
+  }
+
+  function gradeHasHomeroomUnavail(plan, grade) {
+    if (!plan.homeroomUnavailable) return false;
+    var n = plan.counts[grade] || 0;
+    for (var c = 1; c <= n; c++) {
+      var arr = plan.homeroomUnavailable[grade + '-' + c];
+      if (arr && arr.length > 0) return true;
+    }
+    return false;
+  }
+
+  function maxBipartiteMatchingKuhn(adjList, numRight) {
+    var L = adjList.length;
+    if (L === 0 || numRight === 0) return 0;
+    var matchR = new Int16Array(numRight);
+    matchR.fill(-1);
+    var seen = new Uint8Array(numRight);
+    function dfsKuhn(u) {
+      var edges = adjList[u];
+      for (var i = 0; i < edges.length; i++) {
+        var v = edges[i];
+        if (seen[v]) continue;
+        seen[v] = 1;
+        if (matchR[v] < 0 || dfsKuhn(matchR[v])) {
+          matchR[v] = u;
+          return true;
+        }
+      }
+      return false;
+    }
+    var cnt = 0;
+    for (var u = 0; u < L; u++) {
+      seen.fill(0);
+      if (dfsKuhn(u)) cnt++;
+    }
+    return cnt;
+  }
+
+  function getSlotMatchingDeficit(ctx, grade, week, day, period, extraCid, extraTid) {
+    var plan = ctx.plan;
+    var n = plan.counts[grade] || 0;
+    if (n <= 0) return 0;
+    if (period < 1 || period > (plan.periods[grade][day] || 0)) return 0;
+    var earlySubs = { science: 1, music: 1, home: 1, art: 1, gs: 1, club: 1 };
+    if (grade <= 4) earlySubs.writing = 1;
+
+    var rMap = {};
+    var rCount = 0;
+    var adjList = [];
+
+    for (var c = 1; c <= n; c++) {
+      var cid = grade + '-' + c;
+      if (extraCid && cid === extraCid) continue;
+      if (isClubSlot(plan, cid, day, period)) continue;
+      if (plan.timetable[cid][week][day][period]) continue;
+
+      var h = plan.hours[cid] || {};
+      var a = plan.assignments[cid] || {};
+      var seenT = {};
+      var edges = [];
+      var hKeys = Object.keys(h);
+      for (var k = 0; k < hKeys.length; k++) {
+        var sub = hKeys[k];
+        if (earlySubs[sub]) continue;
+        if ((Number(h[sub]) || 0) <= 0) continue;
+        var tid = a[sub] || cid;
+        if (seenT[tid]) continue;
+        seenT[tid] = true;
+        if (extraTid && tid === extraTid) continue;
+        if (!isTeacherFree(ctx, tid, week, day, period, cid)) continue;
+        if (rMap[tid] === undefined) {
+          rMap[tid] = rCount++;
+        }
+        edges.push(rMap[tid]);
+      }
+      adjList.push(edges);
+    }
+    if (adjList.length === 0) return 0;
+    return adjList.length - maxBipartiteMatchingKuhn(adjList, rCount);
+  }
+
+  function checkExternalCoverageForGrade(ctx, grade) {
+    var plan = ctx.plan;
+    var n = plan.counts[grade] || 0;
+    if (n <= 0 || !gradeHasHomeroomUnavail(plan, grade)) return true;
+    var slackAB = 0;
+    for (var c = 1; c <= n; c++) {
+      var cid = grade + '-' + c;
+      var h = plan.hours[cid] || {};
+      var perSum = 0;
+      for (var d0 = 0; d0 < 5; d0++) perSum += (plan.periods[grade][d0] || 0);
+      var hSum = 0;
+      var hKeys = Object.keys(h);
+      for (var k = 0; k < hKeys.length; k++) {
+        hSum += (Number(h[hKeys[k]]) || 0);
+      }
+      if (perSum > hSum) slackAB += (perSum - hSum) * 2;
+    }
+    var totalDeficit = 0;
+    var weeks = ['A', 'B'];
+    for (var w = 0; w < 2; w++) {
+      for (var d = 0; d < 5; d++) {
+        for (var p = 1; p <= (plan.periods[grade][d] || 0); p++) {
+          totalDeficit += getSlotMatchingDeficit(ctx, grade, weeks[w], d, p, null, null);
+          if (totalDeficit > slackAB + 1e-6) return false;
+        }
+      }
+    }
+    return totalDeficit <= slackAB + 1e-6;
+  }
+
+  function scoreSlotDeficitDelta(ctx, grade, cid, teacherId, week, day, period, gainWeight) {
+    if (!gradeHasHomeroomUnavail(ctx.plan, grade)) return 0;
+    var gw = gainWeight || 40;
+    var defBefore = getSlotMatchingDeficit(ctx, grade, week, day, period, null, null);
+    var defAfter = getSlotMatchingDeficit(ctx, grade, week, day, period, cid, teacherId);
+    if (defAfter < defBefore) return gw * (defBefore - defAfter);
+    if (defAfter > defBefore) return -35 * (defAfter - defBefore);
+    return 0;
+  }
+
   function countScienceAt(ctx, week, day, period) {
     var plan = ctx.plan;
     var list = [];
@@ -611,6 +738,23 @@
         if (needJpWr > 0 && (jwDaysOk < needJpWr || jpOnlyDaysOk < needJp)) return false;
         if (needMath === 5 && needJpWr === 5 && jointDaysOk < 5) return false;
       }
+
+      if (reserveArtEmpty && needMath === 5) {
+        for (var dm = 0; dm < 5; dm++) {
+          if (countSubjectInDay(plan, cid, 'A', dm, 'math') >= 1 || countSubjectInDay(plan, cid, 'B', dm, 'math') >= 1) continue;
+          var pMaxM = plan.periods[g][dm];
+          var hasCommonM = false;
+          for (var pm = 1; pm <= pMaxM; pm++) {
+            if (isClubSlot(plan, cid, dm, pm)) continue;
+            if (plan.timetable[cid].A[dm][pm] || plan.timetable[cid].B[dm][pm]) continue;
+            if (isTeacherFree(ctx, mathTid, 'A', dm, pm, cid) && isTeacherFree(ctx, mathTid, 'B', dm, pm, cid)) {
+              hasCommonM = true;
+              break;
+            }
+          }
+          if (!hasCommonM) return false;
+        }
+      }
     }
 
     // 教員単位の日別二部マッチング検証（同じ算数の先生・国語の先生・社会の先生が複数クラスで同日同時衝突しないか）
@@ -663,6 +807,24 @@
               if (masks.length > 1 && maxBipartiteMatchingSize(masks, 0, 0) < masks.length) {
                 return false;
               }
+              if (reserveArtEmpty && wi2 === 0) {
+                var masksCommon = [];
+                for (var ci3c = 0; ci3c < mCids.length; ci3c++) {
+                  var mcc = mCids[ci3c];
+                  if (countSubjectInDay(plan, mcc, 'A', d3, 'math') >= 1 || countSubjectInDay(plan, mcc, 'B', d3, 'math') >= 1) continue;
+                  var mkC = 0;
+                  for (var p3c = 1; p3c <= pMax3; p3c++) {
+                    if (isClubSlot(plan, mcc, d3, p3c)) continue;
+                    if (plan.timetable[mcc].A[d3][p3c] || plan.timetable[mcc].B[d3][p3c]) continue;
+                    if (isTeacherFree(ctx, mTid, 'A', d3, p3c, mcc) && isTeacherFree(ctx, mTid, 'B', d3, p3c, mcc)) mkC |= (1 << p3c);
+                  }
+                  if (mkC === 0) return false;
+                  masksCommon.push(mkC);
+                }
+                if (masksCommon.length > 1 && maxBipartiteMatchingSize(masksCommon, 0, 0) < masksCommon.length) {
+                  return false;
+                }
+              }
             }
           }
 
@@ -701,6 +863,48 @@
         }
       }
     }
+    // 担任不在（初任研・出張等）枠が、残りの「担任以外が担当する授業（専科・交換授業）」で埋まる余地があるか検証
+    for (var hi0 = 0; hi0 < targets.length; hi0++) {
+      var hcid = targets[hi0];
+      var hrArr = (plan.homeroomUnavailable && plan.homeroomUnavailable[hcid]) || [];
+      if (hrArr.length === 0) continue;
+      var hg = gradeOf(hcid);
+      var hh = plan.hours[hcid] || {};
+      var ha = plan.assignments[hcid] || {};
+      var hrKeys0 = Object.keys(hh);
+      var remNonHrAB = 0;
+      var remNonHrByWk = { A: 0, B: 0 };
+      for (var kh = 0; kh < hrKeys0.length; kh++) {
+        var subH = hrKeys0[kh];
+        if (subH === 'club') continue;
+        var reqH = Number(hh[subH]) || 0;
+        if (reqH <= 0) continue;
+        if ((ha[subH] || hcid) === hcid) continue;
+        var plH = countPlacedSubject(plan, hcid, subH);
+        remNonHrAB += Math.max(0, Math.round(reqH * 2) - (plH.A + plH.B));
+        for (var wkh = 0; wkh < 2; wkh++) {
+          var wkStrH = weeks[wkh];
+          var otherWkH = wkStrH === 'A' ? 'B' : 'A';
+          var maxThisWk = (reqH % 1 > 0.1 && plH[otherWkH] > Math.floor(reqH) + 0.01) ? Math.floor(reqH) : Math.ceil(reqH);
+          if (maxThisWk > plH[wkStrH]) remNonHrByWk[wkStrH] += (maxThisWk - plH[wkStrH]);
+        }
+      }
+      var unavailEmptyAB = 0;
+      for (var wkh2 = 0; wkh2 < 2; wkh2++) {
+        var wkS2 = weeks[wkh2];
+        var unavailEmptyW = 0;
+        for (var ui0 = 0; ui0 < hrArr.length; ui0++) {
+          var ud = hrArr[ui0].day, up = hrArr[ui0].period;
+          if (up < 1 || up > plan.periods[hg][ud]) continue;
+          if (isClubSlot(plan, hcid, ud, up)) continue;
+          if (!plan.timetable[hcid][wkS2][ud][up]) unavailEmptyW++;
+        }
+        if (unavailEmptyW > remNonHrByWk[wkS2]) return false;
+        unavailEmptyAB += unavailEmptyW;
+      }
+      if (unavailEmptyAB > remNonHrAB) return false;
+    }
+
     return true;
   }
 
@@ -712,6 +916,7 @@
     var doubleTasks = [];
     var singleTasks = [];
     var totalNeeded56 = 0;
+    var sciTeachers = {};
 
     for (var g = 5; g <= 6; g++) {
       for (var c = 1; c <= plan.counts[g]; c++) {
@@ -720,6 +925,7 @@
         if (req <= 0) continue;
         totalNeeded56 += req;
         var tid = plan.assignments[cid].science || cid;
+        sciTeachers[tid] = true;
         var placed = countPlacedSubject(plan, cid, 'science');
         var hasDblA = hasDoubleBlockInWeek(plan, cid, 'A', 'science');
         var hasDblB = hasDoubleBlockInWeek(plan, cid, 'B', 'science');
@@ -746,11 +952,14 @@
       }
     }
 
-    // 制約が厳しい教員（不可枠が多い教員）から優先配置
+    // 制約が厳しい教員（不可枠が多い教員、次いで担任不在が多い学級）から優先配置
     doubleTasks.sort(function (a, b) {
       var ua = Object.keys(ctx.unavail[a.teacherId] || {}).length;
       var ub = Object.keys(ctx.unavail[b.teacherId] || {}).length;
-      return ub - ua;
+      if (ub !== ua) return ub - ua;
+      var ha = Object.keys(ctx.unavail[a.cid] || {}).length;
+      var hb = Object.keys(ctx.unavail[b.cid] || {}).length;
+      return hb - ha;
     });
 
     function getDoubleCands(task) {
@@ -769,14 +978,25 @@
         }
       }
       return sortCandidatesWithNoise(cands, function (cand) {
-        // 曜日分散を優先
+        // 曜日分散＋担任不在枠への充填を優先
         var daySci = 0;
         for (var g = 5; g <= 6; g++) {
           for (var c = 1; c <= plan.counts[g]; c++) {
             daySci += countSubjectInDay(plan, g + '-' + c, 'A', cand.day, 'science');
           }
         }
-        return -daySci * 2 + (cand.pStart === 3 ? 0.5 : 0);
+        var hrBonus = 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade)) {
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'A', cand.day, cand.pStart);
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'B', cand.day, cand.pStart);
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'A', cand.day, cand.pStart + 1);
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'B', cand.day, cand.pStart + 1);
+        }
+        if (task.teacherId !== task.cid) {
+          if (isTeacherUnavailable(ctx, task.cid, cand.day, cand.pStart)) hrBonus += 6;
+          if (isTeacherUnavailable(ctx, task.cid, cand.day, cand.pStart + 1)) hrBonus += 6;
+        }
+        return -daySci * 2 + (cand.pStart === 3 ? 0.5 : 0) + hrBonus;
       }, ctx.rng);
     }
 
@@ -804,11 +1024,21 @@
       return { ok: false, reason: '理科（5・6年）の2時間続きを配置できませんでした。教員の不可枠や学級数を確認してください。' };
     }
 
-    // 1時間枠の配置（利用可能枠数を超えるときのみ最小重複許容）
+    // 1時間枠の配置（利用可能枠数の和集合を超えるときのみ最小重複許容）
     var availCount = 0;
+    var sciTeacherIds = Object.keys(sciTeachers);
     for (var d0 = 0; d0 < 5; d0++) {
-      for (var p0 = 1; p0 <= plan.periods[5][d0]; p0++) {
-        if (!(d0 === 3 && p0 === 6)) availCount++;
+      var pMax0 = Math.max(plan.counts[5] > 0 ? plan.periods[5][d0] : 0, plan.counts[6] > 0 ? plan.periods[6][d0] : 0);
+      for (var p0 = 1; p0 <= pMax0; p0++) {
+        if (d0 === 3 && p0 === 6) continue;
+        var anyFree = false;
+        for (var st0 = 0; st0 < sciTeacherIds.length; st0++) {
+          if (!isTeacherUnavailable(ctx, sciTeacherIds[st0], d0, p0)) {
+            anyFree = true;
+            break;
+          }
+        }
+        if (anyFree) availCount++;
       }
     }
     var maxAllowedOverlap = Math.max(0, totalNeeded56 - availCount);
@@ -816,7 +1046,10 @@
     singleTasks.sort(function (a, b) {
       var ua = Object.keys(ctx.unavail[a.teacherId] || {}).length;
       var ub = Object.keys(ctx.unavail[b.teacherId] || {}).length;
-      return ub - ua;
+      if (ub !== ua) return ub - ua;
+      var ha = Object.keys(ctx.unavail[a.cid] || {}).length;
+      var hb = Object.keys(ctx.unavail[b.cid] || {}).length;
+      return hb - ha;
     });
 
     function getSingleCands(task, allowOverlap) {
@@ -849,7 +1082,13 @@
         }
       }
       return sortCandidatesWithNoise(cands, function (ca) {
-        return -ca.overlap * 100 - ca.hitsDouble * 400 + ca.solo * 5 + ca.mateBusy * 3;
+        var hrBonus = (task.teacherId !== task.cid && isTeacherUnavailable(ctx, task.cid, ca.day, ca.period)) ? 6 : 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade)) {
+          for (var wi2 = 0; wi2 < task.weeks.length; wi2++) {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, task.weeks[wi2], ca.day, ca.period);
+          }
+        }
+        return -ca.overlap * 100 - ca.hitsDouble * 400 + ca.solo * 5 + ca.mateBusy * 3 + hrBonus;
       }, ctx.rng);
     }
 
@@ -1069,7 +1308,13 @@
         }
       }
       return sortCandidatesWithNoise(cands, function (ca) {
-        return -ca.balPenalty * 5 + (ca.pStart === 3 ? 0.5 : 0);
+        var hrBonus = 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade)) {
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, ca.week, ca.day, ca.pMusic);
+        }
+        if (task.teacherId !== task.cid && isTeacherUnavailable(ctx, task.cid, ca.day, ca.pMusic)) hrBonus += 6;
+        if (task.hasHome && !isGradeHomeroom(task.homeTeacherId, task.grade) && isTeacherUnavailable(ctx, task.cid, ca.day, ca.pHomeCommon)) hrBonus += 18;
+        return -ca.balPenalty * 5 + (ca.pStart === 3 ? 0.5 : 0) + hrBonus;
       }, ctx.rng);
     }
 
@@ -1159,7 +1404,16 @@
           if (plan.timetable[task.cid].B[ca.day][pp]) dlB++;
         }
         var dlPen = Math.max(dlA, dlB) * (pm === 5 ? 4 : 2.5);
-        return -ca.bal * 4 - ca.touchesReserved * 1.5 - dlPen;
+        var hrBonus = (task.teacherId !== task.cid && isTeacherUnavailable(ctx, task.cid, ca.day, ca.period)) ? 6 : 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade)) {
+          if (ca.weekOpt === 'AB') {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'A', ca.day, ca.period);
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'B', ca.day, ca.period);
+          } else {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, ca.weekOpt, ca.day, ca.period);
+          }
+        }
+        return -ca.bal * 4 - ca.touchesReserved * 1.5 - dlPen + hrBonus;
       }, ctx.rng);
     }
 
@@ -1214,6 +1468,13 @@
         tasks.push({ cid: cid, grade: g, teacherId: tid, req: req, placed: placed });
       }
     }
+
+    tasks.sort(function (a, b) {
+      var ha = Object.keys(ctx.unavail[a.cid] || {}).length;
+      var hb = Object.keys(ctx.unavail[b.cid] || {}).length;
+      if (hb !== ha) return hb - ha;
+      return b.grade - a.grade;
+    });
 
     function getHomeCands(task) {
       var cands = [];
@@ -1298,7 +1559,18 @@
         }
       }
 
-      return sortCandidatesWithNoise(cands, function (ca) { return ca.priority; }, ctx.rng);
+      return sortCandidatesWithNoise(cands, function (ca) {
+        var hrBonus = 0;
+        if (ca.slots) {
+          for (var si = 0; si < ca.slots.length; si++) {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, ca.slots[si].week, ca.slots[si].day, ca.slots[si].period, 30);
+            if (!isGradeHomeroom(task.teacherId, task.grade) && isTeacherUnavailable(ctx, task.cid, ca.slots[si].day, ca.slots[si].period)) {
+              hrBonus += 6;
+            }
+          }
+        }
+        return ca.priority + hrBonus;
+      }, ctx.rng);
     }
 
     function dfsHome(idx, undo) {
@@ -1360,7 +1632,10 @@
       var ub = Object.keys(ctx.unavail[b.teacherId] || {}).length;
       if (ub !== ua) return ub - ua;
       if (a.isSpec !== b.isSpec) return a.isSpec ? -1 : 1;
-      return b.grade - a.grade;
+      if (b.grade !== a.grade) return b.grade - a.grade;
+      var ha = Object.keys(ctx.unavail[a.cid] || {}).length;
+      var hb = Object.keys(ctx.unavail[b.cid] || {}).length;
+      return hb - ha;
     });
 
     // 同じ専科に属する図工クラス数、および書写兼務があるか把握
@@ -1469,7 +1744,20 @@
           }
         }
       }
-      return sortCandidatesWithNoise(cands, function (ca) { return ca.score; }, ctx.rng);
+      return sortCandidatesWithNoise(cands, function (ca) {
+        var hrBonus = 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade) && ca.slots) {
+          for (var si = 0; si < ca.slots.length; si++) {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, ca.slots[si].week, ca.slots[si].day, ca.slots[si].period);
+          }
+        }
+        if (task.teacherId !== task.cid && ca.slots) {
+          for (var si2 = 0; si2 < ca.slots.length; si2++) {
+            if (isTeacherUnavailable(ctx, task.cid, ca.slots[si2].day, ca.slots[si2].period)) hrBonus += 6;
+          }
+        }
+        return ca.score + hrBonus;
+      }, ctx.rng);
     }
 
     function dfsArt(idx, undo) {
@@ -1577,7 +1865,20 @@
           }
         }
       }
-      return sortCandidatesWithNoise(cands, function (ca) { return ca.score; }, ctx.rng);
+      return sortCandidatesWithNoise(cands, function (ca) {
+        var hrBonus = 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade) && ca.slots) {
+          for (var si = 0; si < ca.slots.length; si++) {
+            hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, ca.slots[si].week, ca.slots[si].day, ca.slots[si].period);
+          }
+        }
+        if (task.teacherId !== task.cid && ca.slots) {
+          for (var si2 = 0; si2 < ca.slots.length; si2++) {
+            if (isTeacherUnavailable(ctx, task.cid, ca.slots[si2].day, ca.slots[si2].period)) hrBonus += 6;
+          }
+        }
+        return ca.score + hrBonus;
+      }, ctx.rng);
     }
 
     function dfsWriting(idx, undo) {
@@ -1655,7 +1956,12 @@
             dayUse += countSubjectInDay(plan, g2 + '-' + c2, 'A', ca.day, 'gs');
           }
         }
-        return -dayUse;
+        var hrBonus = (task.teacherId !== task.cid && isTeacherUnavailable(ctx, task.cid, ca.day, ca.period)) ? 6 : 0;
+        if (!isGradeHomeroom(task.teacherId, task.grade)) {
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'A', ca.day, ca.period);
+          hrBonus += scoreSlotDeficitDelta(ctx, task.grade, task.cid, task.teacherId, 'B', ca.day, ca.period);
+        }
+        return -dayUse + hrBonus;
       }, ctx.rng);
     }
 
@@ -1706,6 +2012,11 @@
     if (!checkDailyFeasibility(ctx, [4, 5, 6], true)) {
       rollbackUndo(plan, undoAll);
       return { ok: false, reason: 'Stage4終了時点で4〜6年の算数・国語日別両立枠が不足しました。再試行します。' };
+    }
+
+    if (!checkExternalCoverageForGrade(ctx, 5) || !checkExternalCoverageForGrade(ctx, 6)) {
+      rollbackUndo(plan, undoAll);
+      return { ok: false, reason: '担任不在時間帯に対する専科カバー枠が不足しました。再試行します。' };
     }
 
     return { ok: true };
@@ -2424,19 +2735,27 @@
         sumCB += cntB[cKeys[ck]];
       }
       var diffAB = (sumCA - sumCB) - (emptyA.length - emptyB.length);
-      var adjList = ['social', 'ethics', 'activity', 'jp', 'integrated'];
+      var adjList = ['ethics', 'activity', 'integrated', 'social', 'jp'];
       if (diffAB >= 2) {
-        for (var ac = 0; ac < adjList.length && diffAB >= 2; ac++) {
-          var as = adjList[ac];
-          while (diffAB >= 2 && (cntA[as] || 0) >= 1) {
-            cntA[as]--; cntB[as] = (cntB[as] || 0) + 1; diffAB -= 2;
+        var trapSlotB = (emptyB.length === 1) ? emptyB[0] : null;
+        for (var passB = 0; passB < (trapSlotB ? 2 : 1) && diffAB >= 2; passB++) {
+          for (var ac = 0; ac < adjList.length && diffAB >= 2; ac++) {
+            var as = adjList[ac];
+            if (passB === 0 && trapSlotB && !isTeacherFree(ctx, assign[as] || cid, 'B', trapSlotB.d, trapSlotB.pr, cid)) continue;
+            while (diffAB >= 2 && (cntA[as] || 0) >= 1) {
+              cntA[as]--; cntB[as] = (cntB[as] || 0) + 1; diffAB -= 2;
+            }
           }
         }
       } else if (diffAB <= -2) {
-        for (var ac2 = 0; ac2 < adjList.length && diffAB <= -2; ac2++) {
-          var as2 = adjList[ac2];
-          while (diffAB <= -2 && (cntB[as2] || 0) >= 1) {
-            cntB[as2]--; cntA[as2] = (cntA[as2] || 0) + 1; diffAB += 2;
+        var trapSlotA = (emptyA.length === 1) ? emptyA[0] : null;
+        for (var passA = 0; passA < (trapSlotA ? 2 : 1) && diffAB <= -2; passA++) {
+          for (var ac2 = 0; ac2 < adjList.length && diffAB <= -2; ac2++) {
+            var as2 = adjList[ac2];
+            if (passA === 0 && trapSlotA && !isTeacherFree(ctx, assign[as2] || cid, 'A', trapSlotA.d, trapSlotA.pr, cid)) continue;
+            while (diffAB <= -2 && (cntB[as2] || 0) >= 1) {
+              cntB[as2]--; cntA[as2] = (cntA[as2] || 0) + 1; diffAB += 2;
+            }
           }
         }
       }
@@ -2468,13 +2787,63 @@
         onlyBItems.push({ subject: spItem.subject, teacherId: spItem.teacherId });
       }
 
-      // A週用とB週用で余った分があれば emptyBoth から単週枠を切り出す
+      // 片週1枠のみ空き＋その1教科が教員不可で身動き不能な場合、共通1対を片週へ逃がして入れ替え余地を作る
+      var trapWk = null, trapPos = null;
+      if (emptyA.length === 1 && onlyAItems.length === 1 && emptyB.length === 0 && onlyBItems.length === 0 &&
+          !isTeacherFree(ctx, onlyAItems[0].teacherId, 'A', emptyA[0].d, emptyA[0].pr, cid)) {
+        trapWk = 'A'; trapPos = emptyA[0];
+      } else if (emptyB.length === 1 && onlyBItems.length === 1 && emptyA.length === 0 && onlyAItems.length === 0 &&
+          !isTeacherFree(ctx, onlyBItems[0].teacherId, 'B', emptyB[0].d, emptyB[0].pr, cid)) {
+        trapWk = 'B'; trapPos = emptyB[0];
+      }
+      if (trapWk && emptyBoth.length > 0 && comItems.length > 0) {
+        var trapOrder = ['ethics', 'activity', 'integrated', 'social', 'jp'];
+        var trapSplitIdx = -1;
+        for (var tpPass = 0; tpPass < 2 && trapSplitIdx < 0; tpPass++) {
+          for (var to = 0; to < trapOrder.length && trapSplitIdx < 0; to++) {
+            for (var tci = 0; tci < comItems.length; tci++) {
+              if (comItems[tci].subject !== trapOrder[to]) continue;
+              if (tpPass === 0 && !isTeacherFree(ctx, comItems[tci].teacherId, trapWk, trapPos.d, trapPos.pr, cid)) continue;
+              trapSplitIdx = tci; break;
+            }
+          }
+        }
+        if (trapSplitIdx < 0) trapSplitIdx = 0;
+        var trapItem = comItems.splice(trapSplitIdx, 1)[0];
+        onlyAItems.push({ subject: trapItem.subject, teacherId: trapItem.teacherId });
+        onlyBItems.push({ subject: trapItem.subject, teacherId: trapItem.teacherId });
+      }
+
+      // A週用とB週用で余った分があれば emptyBoth から必要数だけ単週枠を切り出す
       var extraSinglePos = [];
-      while ((onlyAItems.length > emptyA.length || onlyBItems.length > emptyB.length) && emptyBoth.length > 0) {
-        extraSinglePos.push(emptyBoth.pop());
+      while ((onlyAItems.length > emptyA.length + extraSinglePos.length || onlyBItems.length > emptyB.length + extraSinglePos.length) && emptyBoth.length > 0) {
+        var pickIdx = emptyBoth.length - 1;
+        for (var eiP = emptyBoth.length - 1; eiP >= 0; eiP--) {
+          var candP = emptyBoth[eiP];
+          var badUnavail = false;
+          for (var ua = 0; ua < onlyAItems.length && !badUnavail; ua++) {
+            if (isTeacherUnavailable(ctx, onlyAItems[ua].teacherId, candP.d, candP.pr)) badUnavail = true;
+          }
+          for (var ub = 0; ub < onlyBItems.length && !badUnavail; ub++) {
+            if (isTeacherUnavailable(ctx, onlyBItems[ub].teacherId, candP.d, candP.pr)) badUnavail = true;
+          }
+          if (!badUnavail) { pickIdx = eiP; break; }
+        }
+        extraSinglePos.push(emptyBoth.splice(pickIdx, 1)[0]);
       }
       var allSingleA = emptyA.concat(extraSinglePos);
       var allSingleB = emptyB.concat(extraSinglePos);
+      // 授業時数の合計が校時数より少ない場合は、余り枠を「空きコマ」で埋める（固有IDで教員衝突を起こさない）
+      var emptySeq = 0;
+      while (comItems.length < emptyBoth.length) {
+        comItems.push({ subject: '__empty__', teacherId: '__empty_' + cid + '_' + (emptySeq++) });
+      }
+      while (onlyAItems.length < allSingleA.length) {
+        onlyAItems.push({ subject: '__empty__', teacherId: '__empty_' + cid + '_' + (emptySeq++) });
+      }
+      while (onlyBItems.length < allSingleB.length) {
+        onlyBItems.push({ subject: '__empty__', teacherId: '__empty_' + cid + '_' + (emptySeq++) });
+      }
       if (allSingleA.length !== onlyAItems.length || allSingleB.length !== onlyBItems.length || emptyBoth.length !== comItems.length) {
         return false;
       }
@@ -2511,7 +2880,7 @@
       if (tIdxMap[t] === undefined) { tIdxMap[t] = tNames.length; tNames.push(t); }
       return tIdxMap[t];
     }
-    var baseSubs = ['math', 'jp', 'writing', 'social', 'pe', 'ethics', 'activity', 'integrated', 'gs', 'science', 'music', 'art', 'home', 'club', 'life', 'jp_math'];
+    var baseSubs = ['math', 'jp', 'writing', 'social', 'pe', 'ethics', 'activity', 'integrated', 'gs', 'science', 'music', 'art', 'home', 'club', 'life', 'jp_math', '__empty__'];
     for (var bs = 0; bs < baseSubs.length; bs++) getSubIdx(baseSubs[bs]);
 
     for (var g0 = 1; g0 <= 6; g0++) {
@@ -2597,7 +2966,7 @@
     }
 
     var globalDeadline = Math.min(ctx.deadline, Date.now() + (budgetMs || 180));
-    var maxRestarts = 6;
+    var maxRestarts = (budgetMs >= 160) ? 9 : 6;
     var maxPe = rules.maxSimultaneousPe;
     var checkSamePe = !!rules.sameGradePeNoOverlap;
     var checkArtExcl = (grade >= 5 && rules.artRoomMode === 'exclusive');
@@ -2664,17 +3033,20 @@
         for (var m0 = 0; m0 < spG.comItems.length; m0++) {
           var itm0 = spG.comItems[m0];
           var subI0 = getSubIdx(itm0.subject);
-          greedyTasks.push({ kind: 'C', ci: ciG, subIdx: subI0, tIdx: getTIdx(itm0.teacherId), prio: (itemPriority[subI0] || 1) + rng() * 0.4 });
+          var hasUn0 = (ctx.unavail[itm0.teacherId] && Object.keys(ctx.unavail[itm0.teacherId]).length > 0) ? 3 : 0;
+          greedyTasks.push({ kind: 'C', ci: ciG, subIdx: subI0, tIdx: getTIdx(itm0.teacherId), prio: (itemPriority[subI0] || 1) + hasUn0 + rng() * 0.4 });
         }
         for (var mA0 = 0; mA0 < spG.onlyAItems.length; mA0++) {
           var itmA0 = spG.onlyAItems[mA0];
           var subIA0 = getSubIdx(itmA0.subject);
-          greedyTasks.push({ kind: 'A', ci: ciG, subIdx: subIA0, tIdx: getTIdx(itmA0.teacherId), prio: 10 + rng() * 0.4 });
+          var hasUnA = (ctx.unavail[itmA0.teacherId] && Object.keys(ctx.unavail[itmA0.teacherId]).length > 0) ? 3 : 0;
+          greedyTasks.push({ kind: 'A', ci: ciG, subIdx: subIA0, tIdx: getTIdx(itmA0.teacherId), prio: 10 + hasUnA + rng() * 0.4 });
         }
         for (var mB0 = 0; mB0 < spG.onlyBItems.length; mB0++) {
           var itmB0 = spG.onlyBItems[mB0];
           var subIB0 = getSubIdx(itmB0.subject);
-          greedyTasks.push({ kind: 'B', ci: ciG, subIdx: subIB0, tIdx: getTIdx(itmB0.teacherId), prio: 10 + rng() * 0.4 });
+          var hasUnB = (ctx.unavail[itmB0.teacherId] && Object.keys(ctx.unavail[itmB0.teacherId]).length > 0) ? 3 : 0;
+          greedyTasks.push({ kind: 'B', ci: ciG, subIdx: subIB0, tIdx: getTIdx(itmB0.teacherId), prio: 10 + hasUnB + rng() * 0.4 });
         }
       }
       greedyTasks.sort(function (a, b) { return b.prio - a.prio; });
@@ -3006,7 +3378,7 @@
       }
       var M = allMoveEntries.length;
 
-      var restartDeadline = Math.min(globalDeadline, Date.now() + 28);
+      var restartDeadline = Math.min(globalDeadline, Date.now() + (budgetMs >= 160 ? 35 : 28));
       var noImprove = 0;
       var scanCursor = 0;
       for (var step = 0; step < 15000 && curPen > 0; step++) {
@@ -3099,17 +3471,20 @@
             var siF1 = pf1.d * 7 + pf1.pr;
             var sbF1 = subNames[gridSub[ciF * 70 + siF1]];
             var tF1 = tNames[gridT[ciF * 70 + siF1]];
+            if (sbF1 === '__empty__') continue;
             placeSlot(plan, spF.cid, 'A', pf1.d, pf1.pr, sbF1, tF1, stage, undoAll);
             placeSlot(plan, spF.cid, 'B', pf1.d, pf1.pr, sbF1, tF1, stage, undoAll);
           }
           for (var kf2 = 0; kf2 < spF.allSingleA.length; kf2++) {
             var pf2 = spF.allSingleA[kf2];
             var siF2 = pf2.d * 7 + pf2.pr;
+            if (subNames[gridSub[ciF * 70 + siF2]] === '__empty__') continue;
             placeSlot(plan, spF.cid, 'A', pf2.d, pf2.pr, subNames[gridSub[ciF * 70 + siF2]], tNames[gridT[ciF * 70 + siF2]], stage, undoAll);
           }
           for (var kf3 = 0; kf3 < spF.allSingleB.length; kf3++) {
             var pf3 = spF.allSingleB[kf3];
             var siF3 = 35 + pf3.d * 7 + pf3.pr;
+            if (subNames[gridSub[ciF * 70 + siF3]] === '__empty__') continue;
             placeSlot(plan, spF.cid, 'B', pf3.d, pf3.pr, subNames[gridSub[ciF * 70 + siF3]], tNames[gridT[ciF * 70 + siF3]], stage, undoAll);
           }
         }
@@ -3122,7 +3497,8 @@
 
   function solveStage5(ctx) {
     var undo = [];
-    if (!placeFixedAndDoublesForGrade(ctx, 6, 5, undo) || !solveGradeMinConflicts(ctx, 6, 5, undo, 110)) {
+    var b5 = gradeHasHomeroomUnavail(ctx.plan, 6) ? 180 : 110;
+    if (!placeFixedAndDoublesForGrade(ctx, 6, 5, undo) || !solveGradeMinConflicts(ctx, 6, 5, undo, b5)) {
       rollbackUndo(ctx.plan, undo);
       return { ok: false, reason: '6年生の教科担任制・担任教科の配置に失敗しました。' };
     }
@@ -3131,7 +3507,8 @@
 
   function solveStage6(ctx) {
     var undo = [];
-    if (!placeFixedAndDoublesForGrade(ctx, 5, 6, undo) || !solveGradeMinConflicts(ctx, 5, 6, undo, 110)) {
+    var b6 = gradeHasHomeroomUnavail(ctx.plan, 5) ? 180 : 110;
+    if (!placeFixedAndDoublesForGrade(ctx, 5, 6, undo) || !solveGradeMinConflicts(ctx, 5, 6, undo, b6)) {
       rollbackUndo(ctx.plan, undo);
       return { ok: false, reason: '5年生の教科担任制・担任教科の配置に失敗しました。' };
     }
@@ -3201,17 +3578,277 @@
     return { ok: false, reason: '不明なステージ番号です: ' + stage };
   }
 
+  // =========================================================================
+  // 事前診断: 数学的に配置不可能な条件を検出し、日本語で理由を返す
+  //   blocking: 確実に不可能（クラス時数＞コマ数 など）→ 探索前に停止
+  //   hints:    探索失敗時に併記する「主な原因（推定）」
+  // =========================================================================
+  function diagnoseInfeasibility(plan) {
+    var blocking = [];
+    var hints = [];
+    var rules = plan.rules || {};
+    var specName = {};
+    var specShort = {};
+    var specUnavail = {};
+    for (var s = 0; s < (plan.specialists || []).length; s++) {
+      var sp = plan.specialists[s];
+      specName[sp.id] = sp.name || sp.id;
+      specShort[sp.id] = !!sp.shortTime;
+      specUnavail[sp.id] = {};
+      for (var ui = 0; ui < (sp.unavailable || []).length; ui++) {
+        specUnavail[sp.id][sp.unavailable[ui].day + '-' + sp.unavailable[ui].period] = true;
+      }
+    }
+    function fmt(n) { return (Math.round(n * 10) / 10).toString(); }
+    var hrKeysD = Object.keys(plan.homeroomUnavailable || {});
+    for (var hk0 = 0; hk0 < hrKeysD.length; hk0++) {
+      var hArrD = plan.homeroomUnavailable[hrKeysD[hk0]] || [];
+      if (!specUnavail[hrKeysD[hk0]]) specUnavail[hrKeysD[hk0]] = {};
+      for (var hu0 = 0; hu0 < hArrD.length; hu0++) {
+        specUnavail[hrKeysD[hk0]][hArrD[hu0].day + '-' + hArrD[hu0].period] = true;
+      }
+    }
+    function tName(id) {
+      if (specName[id]) return specName[id];
+      var m = /^(\d)-(\d+)$/.exec(id);
+      if (m) return m[1] + '年' + m[2] + '組担任';
+      return id;
+    }
+    var tLoad = {};      // 専科ごとの週時数
+    var tMaxP = {};      // 専科ごとの曜日別最大校時
+    var totalPe = 0, totalMusic34Room = 0, totalArt56 = 0, art56AllShort = true, art56Count = 0, art56DoubleCount = 0;
+    var artDoubleClassesBySpec = {};
+    var maxPeriodsDay = [0, 0, 0, 0, 0];
+    for (var g = 1; g <= 6; g++) {
+      for (var c = 1; c <= (plan.counts[g] || 0); c++) {
+        var cid = g + '-' + c;
+        var h = plan.hours[cid] || {};
+        var a = plan.assignments[cid] || {};
+        var per = plan.periods[g] || [5, 5, 5, 5, 5];
+        var slots = 0;
+        for (var d = 0; d < 5; d++) {
+          slots += per[d];
+          if (per[d] > maxPeriodsDay[d]) maxPeriodsDay[d] = per[d];
+        }
+        var sum = 0, homeroomHours = 0;
+        var hk = Object.keys(h);
+        for (var k = 0; k < hk.length; k++) {
+          var subj = hk[k];
+          var hv = Number(h[subj]) || 0;
+          if (hv <= 0) continue;
+          sum += hv;
+          var tid = a[subj] || cid;
+          if (subj === 'club') continue;
+          if (tid === cid) {
+            homeroomHours += hv;
+          }
+          {
+            tLoad[tid] = (tLoad[tid] || 0) + hv;
+            if (!tMaxP[tid]) tMaxP[tid] = [0, 0, 0, 0, 0];
+            for (var d2 = 0; d2 < 5; d2++) {
+              if (per[d2] > tMaxP[tid][d2]) tMaxP[tid][d2] = per[d2];
+            }
+          }
+          if (subj === 'pe') totalPe += hv;
+          if (subj === 'music' && g >= 3) totalMusic34Room += hv;
+          if (subj === 'art') {
+            if (hv >= 1.49) {
+              if (!artDoubleClassesBySpec[tid]) artDoubleClassesBySpec[tid] = [];
+              artDoubleClassesBySpec[tid].push(cid);
+            }
+            if (g >= 5) {
+              totalArt56 += hv;
+              art56Count++;
+              if (hv >= 1.49) art56DoubleCount++;
+              if (!specShort[tid]) art56AllShort = false;
+            }
+          }
+        }
+        if (sum > slots + 1e-9) {
+          blocking.push(g + '年' + c + '組: 授業時数の合計（週' + fmt(sum) + 'h）が授業コマ数（週' + slots + 'コマ）を超えています。各教科の時数か、曜日ごとの校時数を見直してください。');
+        }
+        // 担任の出張・研修で抜ける枠
+        var hrUn = (plan.homeroomUnavailable && plan.homeroomUnavailable[cid]) || [];
+        var hrUnCnt = 0;
+        for (var hu = 0; hu < hrUn.length; hu++) {
+          if (hrUn[hu].period <= per[hrUn[hu].day]) hrUnCnt++;
+        }
+        if (hrUnCnt > 0 && homeroomHours > slots - hrUnCnt + 1e-9) {
+          blocking.push(g + '年' + c + '組: 担任が抜ける枠（' + hrUnCnt + 'コマ）を除くと、担任が受け持つ時数（週' + fmt(homeroomHours) + 'h）が入りきりません（最大' + (slots - hrUnCnt) + 'コマ）。専科・交換授業を増やしてください。');
+        }
+      }
+    }
+    // 専科の持ち時数 & 短時間勤務の図工2時間続き枠上限
+    var tIds = Object.keys(tLoad);
+    for (var ti = 0; ti < tIds.length; ti++) {
+      var t = tIds[ti];
+      var cap = 0;
+      for (var d3 = 0; d3 < 5; d3++) {
+        for (var p3 = 1; p3 <= tMaxP[t][d3]; p3++) {
+          if (specUnavail[t] && specUnavail[t][d3 + '-' + p3]) continue;
+          if (specShort[t] && (p3 === 1 || p3 >= 5)) continue;
+          cap++;
+        }
+      }
+      if (tLoad[t] > cap + 1e-9) {
+        var nm = tName(t);
+        blocking.push('「' + nm + '」の持ち時数（週' + fmt(tLoad[t]) + 'h）が、勤務可能なコマ数（週' + cap + 'コマ' + (specShort[t] ? '・短時間勤務は2〜4校時のみ' : '') + '）を超えています。担当クラスを他の先生に分けてください。');
+      }
+      if (specShort[t] && artDoubleClassesBySpec[t] && artDoubleClassesBySpec[t].length > 0) {
+        var shortArtDays = 0;
+        for (var da = 0; da < 5; da++) {
+          if ((tMaxP[t][da] || 0) >= 4 && !(specUnavail[t] && (specUnavail[t][da + '-3'] || specUnavail[t][da + '-4']))) {
+            shortArtDays++;
+          }
+        }
+        if (artDoubleClassesBySpec[t].length > shortArtDays) {
+          blocking.push('短時間勤務（2〜4校時のみ）の図工担当「' + tName(t) + '」が ' + artDoubleClassesBySpec[t].length + '学級の2時間続き図工を受け持っていますが、3・4校時ペアを取れる日数は週' + shortArtDays + '日（最大' + shortArtDays + '学級）です。担当クラスを分けてください。');
+        }
+      }
+    }
+    var weekSlots = maxPeriodsDay[0] + maxPeriodsDay[1] + maxPeriodsDay[2] + maxPeriodsDay[3] + maxPeriodsDay[4];
+    // 音楽室
+    if (!rules.musicTwoRooms && totalMusic34Room > weekSlots + 1e-9) {
+      blocking.push('音楽室が1室の設定で、3〜6年の音楽が合計週' + fmt(totalMusic34Room) + 'hあり、音楽室の使用可能コマ（週' + weekSlots + 'コマ）を超えます。「音楽室2室」を有効にするか、音楽の時数を見直してください。');
+    }
+    // 図工室（5・6年 専用）
+    if (rules.artRoomMode === 'exclusive' && art56Count > 0) {
+      var artCap = 0;
+      var avail56Art34Days = 0;
+      for (var d4 = 0; d4 < 5; d4++) {
+        var p4Max = Math.max(plan.counts[5] > 0 ? (plan.periods[5][d4] || 0) : 0, plan.counts[6] > 0 ? (plan.periods[6][d4] || 0) : 0);
+        if (p4Max >= 4) avail56Art34Days++;
+        for (var p4 = 1; p4 <= maxPeriodsDay[d4]; p4++) {
+          if (art56AllShort && (p4 === 1 || p4 >= 5)) continue;
+          artCap++;
+        }
+      }
+      if (art56AllShort && art56DoubleCount > avail56Art34Days) {
+        blocking.push('図工室を5・6年で同時に使えない設定（専用）かつ5・6年の図工担当が全員短時間勤務（2〜4校時のみ）のため、2時間続き図工に使える[3・4校時]枠は週' + avail56Art34Days + '学級分しかなく、' + art56DoubleCount + '学級は入りきりません。図工室の設定を「同時使用可」にするか、通常勤務の教員へ分担してください。');
+      } else if (totalArt56 > artCap + 1e-9) {
+        blocking.push('図工室を5・6年で同時に使えない設定（専用）で、5・6年の図工が合計週' + fmt(totalArt56) + 'hあり、図工室のコマ（週' + artCap + 'コマ' + (art56AllShort ? '・短時間勤務の先生のため2〜4校時のみ' : '') + '）に入りきりません。図工室の設定を「同時使用可」にするか、担当を見直してください。');
+      } else if (art56AllShort && totalArt56 > artCap * 0.8) {
+        hints.push('5・6年の図工は短時間勤務の先生が担当しており、図工室の使用可能コマ（週' + artCap + 'コマ）に対して時数（週' + fmt(totalArt56) + 'h）がかなり詰まっています。');
+      }
+    }
+    // 体育（同時実施上限：低学年は5校時制・高学年木6はクラブ等のため実際に体育を置ける枠数で判定）
+    var peAvailSlots = 0;
+    for (var dp0 = 0; dp0 < 5; dp0++) {
+      for (var pp0 = 1; pp0 <= maxPeriodsDay[dp0]; pp0++) {
+        var anyClassCanPe = false;
+        for (var gp0 = 1; gp0 <= 6 && !anyClassCanPe; gp0++) {
+          for (var cp0 = 1; cp0 <= (plan.counts[gp0] || 0); cp0++) {
+            var cidp0 = gp0 + '-' + cp0;
+            if (((plan.hours[cidp0] && plan.hours[cidp0].pe) || 0) <= 0) continue;
+            if (pp0 > (plan.periods[gp0][dp0] || 0)) continue;
+            if (gp0 >= 4 && dp0 === 3 && pp0 === 6 && ((plan.hours[cidp0] && plan.hours[cidp0].club) || 0) > 0) continue;
+            anyClassCanPe = true;
+            break;
+          }
+        }
+        if (anyClassCanPe) peAvailSlots++;
+      }
+    }
+    var maxPe = Number(rules.maxSimultaneousPe) || 0;
+    if (maxPe > 0 && totalPe > maxPe * peAvailSlots + 1e-9) {
+      blocking.push('体育の同時実施上限（' + maxPe + 'クラス）では、全校の体育（週' + fmt(totalPe) + 'h）が入りきりません（クラブ等を除く最大 ' + maxPe + '×' + peAvailSlots + '=' + (maxPe * peAvailSlots) + 'コマ）。上限を増やしてください。');
+    } else if (maxPe > 0 && totalPe > maxPe * peAvailSlots * 0.9) {
+      hints.push('体育の同時実施上限（' + maxPe + 'クラス）に対して全校の体育時数（週' + fmt(totalPe) + 'h）がほぼ上限いっぱいです（最大' + (maxPe * peAvailSlots) + 'コマ）。');
+    }
+    // 専科の詰まり具合（ヒント）
+    for (var tj = 0; tj < tIds.length; tj++) {
+      var t2 = tIds[tj];
+      if (!specName[t2]) continue;
+      var cap2 = 0;
+      for (var d5 = 0; d5 < 5; d5++) {
+        for (var p5 = 1; p5 <= tMaxP[t2][d5]; p5++) {
+          if (specUnavail[t2] && specUnavail[t2][d5 + '-' + p5]) continue;
+          if (specShort[t2] && (p5 === 1 || p5 >= 5)) continue;
+          cap2++;
+        }
+      }
+      if (tLoad[t2] <= cap2 && tLoad[t2] > cap2 * 0.9) {
+        hints.push('「' + tName(t2) + '」の持ち時数（週' + fmt(tLoad[t2]) + 'h）が勤務可能コマ（週' + cap2 + 'コマ）のほぼ上限です。');
+      }
+    }
+    // 同学年担任の同時不在 vs 外部専科人数（鳩の巣原理）
+    var dNamesDiag = ['月', '火', '水', '木', '金'];
+    for (var gd = 1; gd <= 6; gd++) {
+      var nc = plan.counts[gd] || 0;
+      if (nc < 2) continue;
+      var extSetG = {};
+      var surplusClsG = 0;
+      var hasHrUnG = false;
+      for (var cd = 1; cd <= nc; cd++) {
+        var cidD = gd + '-' + cd;
+        if (plan.homeroomUnavailable && plan.homeroomUnavailable[cidD] && plan.homeroomUnavailable[cidD].length > 0) hasHrUnG = true;
+        var hD = plan.hours[cidD] || {};
+        var aD = plan.assignments[cidD] || {};
+        var perD = plan.periods[gd] || [5, 5, 5, 5, 5];
+        var slotSumD = perD[0] + perD[1] + perD[2] + perD[3] + perD[4];
+        var hSumD = 0;
+        var hkD = Object.keys(hD);
+        for (var kk = 0; kk < hkD.length; kk++) {
+          var subD = hkD[kk];
+          var hvD = Number(hD[subD]) || 0;
+          if (hvD <= 0) continue;
+          hSumD += hvD;
+          if (subD === 'club') continue;
+          var tidD = aD[subD] || cidD;
+          if (!isGradeHomeroom(tidD, gd)) extSetG[tidD] = true;
+        }
+        if (slotSumD > hSumD + 1e-6) surplusClsG++;
+      }
+      if (!hasHrUnG) continue;
+      var extListG = Object.keys(extSetG);
+      for (var dd = 0; dd < 5; dd++) {
+        var pMaxD = (plan.periods[gd] && plan.periods[gd][dd]) || 5;
+        for (var pd = 1; pd <= pMaxD; pd++) {
+          if (gd >= 4 && dd === 3 && pd === 6) {
+            var allClubD = true;
+            for (var cd2 = 1; cd2 <= nc; cd2++) {
+              if (((plan.hours[gd + '-' + cd2] && plan.hours[gd + '-' + cd2].club) || 0) <= 0) { allClubD = false; break; }
+            }
+            if (allClubD) continue;
+          }
+          var unavailHrCnt = 0;
+          for (var cd3 = 1; cd3 <= nc; cd3++) {
+            var c3 = gd + '-' + cd3;
+            if (specUnavail[c3] && specUnavail[c3][dd + '-' + pd]) unavailHrCnt++;
+          }
+          if (unavailHrCnt === 0) continue;
+          var availExtCnt = 0;
+          for (var eiD = 0; eiD < extListG.length; eiD++) {
+            var et = extListG[eiD];
+            if (specUnavail[et] && specUnavail[et][dd + '-' + pd]) continue;
+            if (specShort[et] && (pd === 1 || pd >= 5)) continue;
+            availExtCnt++;
+          }
+          if (unavailHrCnt > availExtCnt + surplusClsG) {
+            blocking.push(gd + '年 ' + dNamesDiag[dd] + '曜' + pd + '校時: 担任 ' + unavailHrCnt + ' 名が同時不在ですが、この時間帯に ' + gd + ' 年へ入れる専科等は最大 ' + availExtCnt + ' 名のため配置できません。不在日時を分散するか専科を増やしてください。');
+          }
+        }
+      }
+    }
+    return { ok: blocking.length === 0, blocking: blocking, hints: hints };
+  }
+
   function solveStage(rawPlan, upToStage, options) {
     var io = getIO();
     options = options || {};
     var targetStage = Math.max(1, Math.min(7, parseInt(upToStage || 7, 10)));
     var seedBase = (options.seed !== undefined && options.seed !== null) ? Number(options.seed) : 1;
     var maxAttempts = options.maxAttempts || 60;
-    var timeBudgetMs = options.timeBudgetMs || 2500;
     var t0 = Date.now();
-    var deadline = t0 + timeBudgetMs;
 
     var basePlan = io.normalizePlan(rawPlan);
+    var hasAnyHrUnavail = false;
+    for (var gh = 1; gh <= 6; gh++) {
+      if (gradeHasHomeroomUnavail(basePlan, gh)) { hasAnyHrUnavail = true; break; }
+    }
+    var timeBudgetMs = options.timeBudgetMs || (hasAnyHrUnavail ? 6500 : 3000);
+    var deadline = t0 + timeBudgetMs;
+
     var doneSet = {};
     for (var cs = 0; cs < basePlan.completedStages.length; cs++) {
       doneSet[basePlan.completedStages[cs]] = true;
@@ -3222,14 +3859,30 @@
     var lastFailReason = '条件を満たす時間割が見つかりませんでした。';
     var lastFailStage = 0;
 
+    var diag = diagnoseInfeasibility(basePlan);
+    if (!diag.ok) {
+      return {
+        ok: false,
+        plan: basePlan,
+        completedStages: basePlan.completedStages.slice(),
+        failedStage: firstUnsolved,
+        reason: '入力条件のままでは時間割を作れません（事前チェック）。\n・' + diag.blocking.join('\n・'),
+        diagnosis: diag,
+        warnings: [],
+        elapsedMs: Date.now() - t0
+      };
+    }
+
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0 && Date.now() >= deadline - 10) break;
 
-      var startStage = (attempt < 2) ? firstUnsolved : 1;
+      var startStage = options.preserveEarlierStages ? Math.min(firstUnsolved, targetStage) : ((attempt < 2) ? firstUnsolved : 1);
       var workPlan = clearUnlocked(basePlan, startStage);
       var rng = createRng(seedBase + attempt * 9973);
       var remainingMs = deadline - Date.now();
-      var perAttemptBudget = (attempt === 0) ? Math.min(remainingMs, 550) : Math.min(remainingMs, 420);
+      var perAttemptBudget = (attempt === 0)
+        ? Math.min(remainingMs, hasAnyHrUnavail ? 900 : 650)
+        : Math.min(remainingMs, hasAnyHrUnavail ? 800 : 600);
       var ctx = buildContext(workPlan, rng, Date.now() + Math.max(40, perAttemptBudget));
 
       var allOk = true;
@@ -3284,7 +3937,8 @@
       plan: basePlan,
       completedStages: basePlan.completedStages.slice(),
       failedStage: lastFailStage || targetStage,
-      reason: lastFailReason,
+      reason: lastFailReason + (diag.hints.length ? '\n【主な原因（推定）】\n・' + diag.hints.join('\n・') : ''),
+      diagnosis: diag,
       warnings: [],
       elapsedMs: Date.now() - t0
     };
@@ -3482,17 +4136,33 @@
     var roomUsage = { A: {}, B: {} };
     var weeks = ['A', 'B'];
 
-    // 5・6年理科合計時数確認
+    // 5・6年理科合計時数・理科担当の稼働可能枠（和集合）確認
     var totalScience56 = 0;
+    var sciTeachersAudit = {};
     for (var sg = 5; sg <= 6; sg++) {
       for (var sc = 1; sc <= plan.counts[sg]; sc++) {
-        totalScience56 += Number((plan.hours[sg + '-' + sc] && plan.hours[sg + '-' + sc].science) || 0);
+        var scCid = sg + '-' + sc;
+        var scReq = Number((plan.hours[scCid] && plan.hours[scCid].science) || 0);
+        if (scReq > 0) {
+          totalScience56 += scReq;
+          sciTeachersAudit[(plan.assignments[scCid] && plan.assignments[scCid].science) || scCid] = true;
+        }
       }
     }
+    var sciTeacherAuditIds = Object.keys(sciTeachersAudit);
     var availSciSlots56 = 0;
     for (var sd = 0; sd < 5; sd++) {
-      for (var sp = 1; sp <= plan.periods[5][sd]; sp++) {
-        if (!(sd === 3 && sp === 6)) availSciSlots56++;
+      var sdMaxP = Math.max(plan.counts[5] > 0 ? plan.periods[5][sd] : 0, plan.counts[6] > 0 ? plan.periods[6][sd] : 0);
+      for (var sp = 1; sp <= sdMaxP; sp++) {
+        if (sd === 3 && sp === 6) continue;
+        var anyFreeAudit = false;
+        for (var sai = 0; sai < sciTeacherAuditIds.length; sai++) {
+          if (!isTeacherUnavailable(ctx, sciTeacherAuditIds[sai], sd, sp)) {
+            anyFreeAudit = true;
+            break;
+          }
+        }
+        if (anyFreeAudit) availSciSlots56++;
       }
     }
     var maxAllowedSciOverlap = Math.max(0, Math.round(totalScience56 - availSciSlots56));
@@ -3628,7 +4298,7 @@
     if (actualSciSingleOverlap > maxAllowedSciOverlap * 2) {
       roomErrs.push('5・6年理科の1時間枠重複数が最小許容（' + maxAllowedSciOverlap + '枠分）を超えています。');
     } else if (actualSciSingleOverlap > 0) {
-      roomWarns.push('5・6年理科合計が' + totalScience56 + '時間（週28コマ超）のため、2時間続き重複0・異なる教員間1時間枠のみ最小重複（延べ' + (actualSciSingleOverlap / 2) + '枠）となっています。');
+      roomWarns.push('5・6年理科合計が' + totalScience56 + '時間（理科担当稼働可能枠 週' + availSciSlots56 + 'コマ超）のため、2時間続き重複0・異なる教員間1時間枠のみ最小重複（延べ' + (actualSciSingleOverlap / 2) + '枠）となっています。');
     }
 
     // 日別配置・2時間続き・時数一致チェック
@@ -3704,7 +4374,14 @@
 
       // 時数一致確認
       if (cntA !== totalSlotsNeeded || cntB !== totalSlotsNeeded) {
-        hoursErrs.push(cid2 + ': 配置時数（A週 ' + cntA + 'h / B週 ' + cntB + 'h）が基準枠（' + totalSlotsNeeded + 'h）と一致しません。');
+        var reqSum = 0;
+        var rKeys = Object.keys(reqHours);
+        for (var rk = 0; rk < rKeys.length; rk++) reqSum += Number(reqHours[rKeys[rk]]) || 0;
+        if (reqSum < totalSlotsNeeded - 0.01 && Math.abs((cntA + cntB) / 2 - reqSum) <= 0.01) {
+          hoursWarns.push(cid2 + ': 授業時数の合計（週' + reqSum + 'h）が校時数（' + totalSlotsNeeded + 'コマ）より少ないため、空きコマ（A週 ' + (totalSlotsNeeded - cntA) + ' / B週 ' + (totalSlotsNeeded - cntB) + '）があります。');
+        } else {
+          hoursErrs.push(cid2 + ': 配置時数（A週 ' + cntA + 'h / B週 ' + cntB + 'h）が基準枠（' + totalSlotsNeeded + 'h）と一致しません。');
+        }
       }
       var avgBySub = {};
       var allSubs = {};
@@ -3784,6 +4461,7 @@
     clearUnlocked: clearUnlocked,
     canSwapSlots: canSwapSlots,
     swapSlots: swapSlots,
-    auditPlan: auditPlan
+    auditPlan: auditPlan,
+    diagnoseInfeasibility: diagnoseInfeasibility
   };
 }));
