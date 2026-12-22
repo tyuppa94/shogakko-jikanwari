@@ -1795,7 +1795,7 @@
       const hrSub = hrRaw && hrRaw !== genericHr ? hrRaw : '';
       const isClassSwapping = isSwapMode && state.selectedSwap && state.selectedSwap.grade === c.grade && state.selectedSwap.cls === c.cls;
       const labelFill=colorAttr(c.grade>=4?IO().homeroomColor(c.cls):'#FFFFFF');
-      const rowLabelHtml = `<div class="r8-label-main">${c.grade}年${c.cls}組${esc(IO().buildClassHomeroomBadge(plan,c.grade,c.cls))}</div>${hrSub ? `<div class="r8-label-sub">${esc(hrSub)}</div>` : ''}`;
+      const rowLabelHtml = `${isSwapMode?'<button type="button" class="check-row" data-check-class="'+esc(c.key)+'" aria-label="'+c.grade+'年'+c.cls+'組の時数チェック" aria-pressed="'+(inspection?.key===c.key)+'">時数</button>':''}<div class="r8-label-main">${c.grade}年${c.cls}組${esc(IO().buildClassHomeroomBadge(plan,c.grade,c.cls))}</div>${hrSub ? `<div class="r8-label-sub">${esc(hrSub)}</div>` : ''}`;
 
       const single=c.grade<=2 && weekMode==='both' && !isClassSwapping &&
         maxP.every((m,d)=>Array.from({length:m},(_,i)=>i+1).every(p=>slotEquals(getSlot(plan,c.key,'A',d,p),getSlot(plan,c.key,'B',d,p))));
@@ -1960,7 +1960,7 @@
           const avgH = formatHours((sumA + sumB) / 2);
           const spec=t.type==='specialist';
           const band=colorAttr(spec?IO().specialistColor(plan,t.id,true):IO().homeroomColor(t.cls));
-          const lblHtml=`<div class="r8-label-main">${esc(spec?t.roleLabel:t.name)}</div><div class="r8-label-sub" ${spec?colorAttr('#FFFFFF'):''}>${spec?esc(t.name)+(t.shortTime?' 時短':''):''} ${avgH}h</div>`;
+          const lblHtml=`${isSwapMode?'<button type="button" class="check-row" data-check-teacher="'+esc(t.id)+'" aria-label="'+esc(t.name)+'のチェック" aria-pressed="'+(inspection?.teacher===t.id)+'">チェック</button>':''}<div class="r8-label-main">${esc(spec?t.roleLabel:t.name)}</div><div class="r8-label-sub" ${spec?colorAttr('#FFFFFF'):''}>${spec?esc(t.name)+(t.shortTime?' 時短':''):''} ${avgH}h</div>`;
           const unavailList = t.type === 'specialist'
             ? (t.unavailable || [])
             : ((plan.homeroomUnavailable && plan.homeroomUnavailable[t.classKey]) || []);
@@ -2433,6 +2433,75 @@
     });
   }
 
+  let inspection = null;
+  function inspectCounts(plan,c,teacher,catalog) {
+    const counts=new Map();
+    const periods=getGradePeriods(plan,c.grade);
+    for(const week of ['A','B']) periods.forEach((n,d)=>{
+      for(let p=1;p<=n;p++){
+        const sl=getSlot(plan,c.key,week,d,p);
+        if(!sl?.subject || (teacher && (sl.teacherId || catalog.homeroomIdByClass[c.key])!==teacher)) continue;
+        if(!counts.has(sl.subject)) counts.set(sl.subject,{A:0,B:0});
+        counts.get(sl.subject)[week]++;
+      }
+    });
+    return counts;
+  }
+
+  function showInspection(container,classes,catalog){
+    const q=inspection;
+    if(!q)return;
+    const c=classes.find(x=>x.key===q.key);
+    const t=catalog.byId[q.teacher];
+    if(q.plan!==state.plan || (!c && !t) || (t && !container.querySelector('[data-check-teacher][aria-pressed=true]'))){
+      inspection=null;return;
+    }
+    const bar=document.getElementById('swap-status-bar');
+    bar.className='swap-status-bar check-summary';
+    let html='';
+    const pair=x=>'A週 '+x.A+' ・ B週 '+x.B;
+    if(c){
+      const counts=inspectCounts(state.plan,c,null,catalog);
+      const goals=state.plan.hours?.[c.key]||{};
+      const subjects=[...new Set([...getSubjects().map(s=>s.id),...Object.keys(goals),...counts.keys()])];
+      let errors=0,buttons='',total=0;
+      for(const id of subjects){
+        const target=Number(goals[id])||0;
+        const n=counts.get(id)||{A:0,B:0};
+        const avg=(n.A+n.B)/2;
+        if(!target&&!avg)continue;
+        total++;
+        const diff=avg-target;
+        if(Math.abs(diff)>0.01)errors++;
+        const note=Math.abs(diff)>0.01?' '+formatHours(Math.abs(diff))+(diff<0?'不足':'超過'):'';
+        buttons+='<button type="button" data-check-sub="'+esc(id)+'" class="check-chip'+(note?' check-error':'')+'" aria-pressed="'+(q.subject===id)+'" title="'+pair(n)+'">'+esc(getSubjectInfo(id).name)+' '+formatHours(avg)+'/'+formatHours(target)+note+'</button>';
+      }
+      html='<strong>'+c.grade+'年'+c.cls+'組　'+(!total?'時数未設定':errors?errors+'教科に過不足':'全教科一致')+'</strong><span>週平均／設定時数</span>';
+      if(q.subject)html+='<b>'+esc(getSubjectInfo(q.subject).name)+'　'+pair(counts.get(q.subject)||{A:0,B:0})+'</b>';
+      html+='<button type="button" data-close-check>解除</button><div class="check-list">'+buttons+'</div>';
+    }else{
+      const n={A:0,B:0};
+      for(const cl of classes)for(const v of inspectCounts(state.plan,cl,t.id,catalog).values()){n.A+=v.A;n.B+=v.B}
+      html='<strong>'+esc(t.name)+'　担当授業</strong><span>表示学級内　'+pair(n)+' コマ</span><button type="button" data-close-check>解除</button>';
+    }
+    bar.innerHTML=html;
+    bar.querySelector('[data-close-check]').onclick=()=>{inspection=null;renderStep3Classes()};
+    bar.querySelectorAll('[data-check-sub]').forEach(b=>b.onclick=()=>{
+      const x=b.parentElement.scrollLeft;
+      q.subject=q.subject===b.dataset.checkSub?'':b.dataset.checkSub;
+      showInspection(container,classes,catalog);
+      bar.querySelector(".check-list").scrollLeft=x;
+    });
+    for(const cell of container.querySelectorAll('td[data-r8-cell]')){
+      const {ckey,week,day,period}=cell.dataset;
+      const sl=getSlot(state.plan,ckey,week==='AB'?'A':week,+day,+period);
+      const hit=!!sl?.subject && (c ? ckey===c.key && (!q.subject||q.subject===sl.subject) :
+        (sl.teacherId||catalog.homeroomIdByClass[ckey])===t.id);
+      cell.classList.toggle('check-hit',hit);
+      cell.classList.toggle('check-muted',!hit);
+    }
+  }
+
   function renderStep3Classes() {
     document.querySelectorAll('#s3-viewmode-pills .pill-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.view === state.s3ViewMode);
@@ -2471,6 +2540,23 @@
 
     const current=container.querySelector('.r8-overview-wrap');
     if(prev && current) current.scrollTo(oldX,oldY);
+    if(current){
+      container.querySelectorAll('[data-check-class],[data-check-teacher]').forEach(b=>b.onclick=()=>{
+        const {checkClass:key,checkTeacher:teacher}=b.dataset;
+        inspection=b.getAttribute('aria-pressed')==='true'?null:{key,teacher,plan:state.plan};
+        state.selectedSwap=null;
+        state.swapMap=null;
+        state.s3SubjectFilter='';
+        document.getElementById('s3-subject-filter').value='';
+        renderStep3Classes();
+        if(inspection){
+          const wrap=container.querySelector('.r8-overview-wrap');
+          const row=(teacher ? wrap.querySelector("td.check-hit") : wrap.querySelector("[aria-pressed=true]"))?.closest("tr");
+          wrap.scrollTop=row ? Math.max(0,row.offsetTop-52) : 0;
+        }
+      });
+      showInspection(container,classes,catalog);
+    }
     // ピンボタンクリック
     container.querySelectorAll('button[data-pin-action]').forEach(btn => {
       btn.addEventListener('click', e => {
@@ -2504,6 +2590,7 @@
     // セルクリック（入れ替え選択・実行）
     container.querySelectorAll('.tt-slot[data-week], .r8-cell[data-r8-cell][data-week]').forEach(el => {
       el.addEventListener('click', () => {
+        inspection=null;
         const rawWeek = el.dataset.week;
         const cell = {
           grade: Number(el.dataset.grade),
@@ -3301,6 +3388,7 @@
     const s3SubjFilter = document.getElementById('s3-subject-filter');
     if (s3SubjFilter) {
       s3SubjFilter.addEventListener('change', () => {
+        inspection=null;
         state.s3SubjectFilter = s3SubjFilter.value || '';
         renderStep3Classes();
       });
@@ -3484,6 +3572,7 @@
 
     document.querySelectorAll('#s3-viewmode-pills .pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        inspection=null;
         state.s3ViewMode = btn.dataset.view;
         state.selectedSwap = null;
         state.swapMap = null;
@@ -3493,6 +3582,7 @@
     });
     document.querySelectorAll('#s3-grade-pills .pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        inspection=null;
         state.s3Grade = btn.dataset.grade;
         const single = state.s3Grade !== 'all-asc' && state.s3Grade !== 'all';
         if(single){
@@ -3518,7 +3608,8 @@
       });
     });
     document.getElementById('s3-include-teachers').addEventListener('change', e => {
-      state.s3IncludeTeachers = e.target.checked;
+      inspection=null;
+        state.s3IncludeTeachers = e.target.checked;
       renderStep3Classes();
       saveToStorage();
     });
@@ -3653,10 +3744,23 @@
     };
     focusTable(false);
     expand.onclick=()=>focusTable(!panel.classList.contains('table-focus'));
-    document.addEventListener('keydown',e=>{if(e.key==='Escape') focusTable(false)});
-    document.querySelector('.brand-badge').textContent='自動編成版 3.2';
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(inspection){inspection=null;renderStep3Classes()}else focusTable(false)}});
+    document.querySelector('.brand-badge').textContent='自動編成版 3.3';
     const style=document.createElement('style');
     style.textContent=`
+    #s3-classes-container th.r8-col-label{width:178px;min-width:178px}
+    .check-row,.check-summary button{border:1px solid #94a3b8;border-radius:5px;background:white;color:#142e58;font:600 12px/1.35 system-ui;cursor:pointer;padding:3px 6px;white-space:nowrap}
+    .check-row{float:right;font-size:11px;padding:4px 3px;font-weight:bold}
+    .check-summary,.check-list{display:flex;align-items:center;gap:4px 9px;flex-wrap:wrap}
+    #swap-status-bar.check-summary{background:#f0f6ff;color:#19365b;padding:5px 8px;font-size:13px}
+    .check-list{width:100%;gap:4px;max-height:15vh;overflow:auto}
+    .check-summary .check-error{background:#fff1eb;color:#a32d12;border-color:#da643f}
+    .check-row:hover,.check-summary button:hover,.check-row[aria-pressed=true],.check-summary button[aria-pressed=true]{background:#173d85;color:white;border-color:#fff;box-shadow:0 0 0 1px #173d85}
+    #s3-classes-container .check-hit{background-image:linear-gradient(#fff889,#ffe54b)!important;color:#101928!important;box-shadow:inset 0 0 0 2px #153f91}
+    #s3-classes-container .check-hit :is(.r8-subj-line,.r8-meta-line){color:#101928!important}
+    #s3-classes-container .check-muted{filter:grayscale(.9);opacity:.39}
+    #s3-classes-container .check-muted:hover{opacity:1;filter:none}
+    @media(max-width:760px){#s3-classes-container th.r8-col-label{min-width:130px;width:130px}.check-list{flex-wrap:nowrap;padding:3px}}
     body:has(#s3-panel-classes.table-focus.active) {overflow:hidden}
     #s3-panel-classes.table-focus.active {position:fixed;inset:0;z-index:70;background:#f5f8fc;padding:6px;display:flex;flex-direction:column;gap:5px}
     .table-focus>.flow-note,.table-focus .r8-overview-legend{display:none}
