@@ -1847,6 +1847,8 @@
     // 2. 担任（5・6年）・専科行（希望時）
     if (includeTeachers) {
       const tSchedule = {};
+      const shownClasses = new Set(classes.map(c=>c.key));
+      const scheduledTeachers = new Set();
       const addTSlot = (tid, w, d, p, info) => {
         if (!tSchedule[tid]) tSchedule[tid] = { A: {}, B: {} };
         if (!tSchedule[tid][w][d]) tSchedule[tid][w][d] = {};
@@ -1862,6 +1864,7 @@
               if (!sl || !sl.subject) continue;
               const tid = sl.teacherId || catalog.homeroomIdByClass[ac.key];
               if (!tid) continue;
+              if (shownClasses.has(ac.key)) scheduledTeachers.add(tid);
               addTSlot(tid, w, d, p, {
                 classLabel: `${ac.grade}-${ac.cls}`,
                 subject: sl.subject,
@@ -1885,13 +1888,20 @@
         }
       }
 
-      const hrs5 = catalog.homeroomsList.filter(h => h.grade === 5).sort((a, b) => a.cls - b.cls);
-      const hrs6 = catalog.homeroomsList.filter(h => h.grade === 6).sort((a, b) => a.cls - b.cls);
-      const teacherSections = [
-        { title: '👩‍🏫 5年担任の持ち時間', groups: [hrs5] },
-        { title: '👩‍🏫 6年担任の持ち時間', groups: [hrs6] },
-        { title: '🔬 専科教員の持ち時間', groups: [catalog.specialistsList] }
-      ];
+      const grades = [...new Set(classes.map(c => c.grade))];
+      const filtered = isSwapMode && !['all','all-asc'].includes(state.s3Grade);
+      const teacherSections = (filtered ? grades : [5,6]).map(g => ({
+        title: g + '年担任の持ち時間',
+        groups: [catalog.homeroomsList.filter(h => h.grade === g).sort((a,b)=>a.cls-b.cls)]
+      }));
+      const related = scheduledTeachers;
+      for (const c of classes) {
+        for (const [subject,id] of Object.entries(plan.assignments?.[c.key] || {})) {
+          if (Number(plan.hours?.[c.key]?.[subject]) > 0) related.add(id);
+        }
+      }
+      const specialists = catalog.specialistsList.filter(t => !filtered || related.has(t.id));
+      teacherSections.push({title: filtered ? grades.join('・')+'年担当の専科教員の持ち時間' : '専科教員の持ち時間',groups:[specialists]});
 
       const sameTeacherEntries = (e1, e2, u1, s1) => {
         if (u1 || s1) return true;
@@ -1936,7 +1946,7 @@
       for (const sec of teacherSections) {
         const list = sec.groups[0] || [];
         if (!list.length) continue;
-        tbody += `<tr class="r8-section-row"><th colspan="${totalCols}">${esc(sec.title)}</th></tr>`;
+        tbody += `<tr class="r8-section-row"><th colspan="${totalCols}"><span>${esc(sec.title)}</span></th></tr>`;
         for (let ti = 0; ti < list.length; ti++) {
           const t = list[ti];
           const isLastInSec = ti === list.length - 1;
@@ -3484,6 +3494,14 @@
     document.querySelectorAll('#s3-grade-pills .pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.s3Grade = btn.dataset.grade;
+        const single = state.s3Grade !== 'all-asc' && state.s3Grade !== 'all';
+        if(single){
+          state.s3ViewMode='matrix';
+          state.s3IncludeTeachers=true;
+          const panel=document.getElementById('s3-panel-classes');
+          if(!panel.classList.contains('table-focus')) panel.querySelector('.toolbar-left > button').click();
+        }
+        document.querySelector('#s3-classes-container .r8-overview-wrap')?.scrollTo(0,0);
         state.selectedSwap = null;
         state.swapMap = null;
         renderStep3Classes();
@@ -3623,6 +3641,42 @@
       }
     }
 
+    const panel = document.getElementById('s3-panel-classes');
+    const expand = document.createElement('button');
+    expand.type='button';
+    expand.className='btn btn-primary btn-sm';
+    panel.querySelector('.toolbar-left').prepend(expand);
+    const focusTable = on => {
+      panel.classList.toggle('table-focus',on);
+      expand.textContent=on?'通常表示に戻す':'表を広げる';
+      expand.setAttribute('aria-pressed',String(on));
+    };
+    focusTable(false);
+    expand.onclick=()=>focusTable(!panel.classList.contains('table-focus'));
+    document.addEventListener('keydown',e=>{if(e.key==='Escape') focusTable(false)});
+    document.querySelector('.brand-badge').textContent='自動編成版 3.2';
+    const style=document.createElement('style');
+    style.textContent=`
+    body:has(#s3-panel-classes.table-focus.active) {overflow:hidden}
+    #s3-panel-classes.table-focus.active {position:fixed;inset:0;z-index:70;background:#f5f8fc;padding:6px;display:flex;flex-direction:column;gap:5px}
+    .table-focus>.flow-note,.table-focus .r8-overview-legend{display:none}
+    #s3-panel-classes.table-focus>.card{padding:5px 8px;margin:0;max-height:34dvh;overflow:auto}
+    @media(min-width:761px){.table-focus .toolbar-left{display:contents}.table-focus .toolbar-row{justify-content:flex-start}.table-focus .toolbar-row .btn,.table-focus .pill-btn{padding:4px 7px;min-height:28px}}
+    .table-focus :is(.toolbar-left,.toolbar-right,.toolbar-row){gap:5px}
+    .table-focus #swap-status-bar{padding:3px 7px;margin-top:4px;font-size:12px;line-height:1.35}
+    .table-focus #s3-classes-container{min-height:0;flex:1;overflow:auto}
+    .table-focus .r8-overview-wrap{max-height:100%;min-height:0}
+    #s3-classes-container .r8-cell{padding:0 1px;height:16px;min-width:44px;width:48px;line-height:1.08}
+    #s3-classes-container .r8-cell[rowspan="2"],#s3-classes-container .one-week-row{height:32px}
+    #s3-classes-container .r8-col-label{padding:1px 5px;min-width:128px;width:132px}
+    #s3-classes-container :is(.r8-label-main,.r8-label-sub,.r8-subj-line,.r8-meta-line){line-height:1.1;padding-block:0}
+    #s3-classes-container .r8-section-row th{padding:1px 5px;font-size:12px;line-height:1.25}
+    #s3-classes-container .r8-section-row span{position:sticky;left:6px}
+    #s3-classes-container .r8-head-days th{height:23px;padding:1px}
+    #s3-classes-container .r8-head-periods th{top:23px;height:20px;padding:0}
+    @media(max-width:760px){.table-focus .toolbar-left{flex-wrap:nowrap;overflow:auto;width:100%}.table-focus .toolbar-left>*{flex-shrink:0}.table-focus .toolbar-row{display:block}.table-focus .toolbar-right{margin-top:3px}}
+    `;
+    document.head.append(style);
     bindEvents();
     renderAll();
     saveToStorage();
